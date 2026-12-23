@@ -1,553 +1,413 @@
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router-dom";
-import { FiArrowLeft, FiServer, FiGlobe, FiCpu, FiHardDrive, FiZap, FiCheck } from "react-icons/fi";
+import { LuArrowLeft, LuCheck, LuServerCrash, LuShoppingCart, LuStar } from "react-icons/lu";
+import { Alert, Badge, Button, Card, CardBody, CardHeader, ChoiceCard, cn, EmptyState, Field, Input, PageHeader, PageLoader, Select, Tabs } from "components/ui";
+import { serviceIcon } from "views/admin/services";
+import { useShell } from "layouts/admin/ShellContext";
+import { cartApi, catalogApi, formatMoney, getErrorMessage, listFrom } from "service/api";
 
-const Order = () => {
-  const [services, setServices] = useState([]);
-  const [colocationAddons, setColocationAddons] = useState([]);
-  const [operatingSystems, setOperatingSystems] = useState([]);
-  const [selectedTariff, setSelectedTariff] = useState(null);
-  const [tariffDetails, setTariffDetails] = useState(null);
-  const [domainConfig, setDomainConfig] = useState({ domain: "", extension: "" });
-  const [selectedPlan, setSelectedPlan] = useState(null);
-  const [selectedOS, setSelectedOS] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-  const { t, i18n } = useTranslation();
-  const navigate = useNavigate();
-  const { orderId } = useParams();
-  const apiUrlenv = process.env.REACT_APP_API_URL;
-  const [selectedAddon, setSelectedAddon] = useState(null);
+/** Tarif turi: backend `kind` maydoni, bo'lmasa (eski API) nomidan taxmin qilinadi. */
+const tariffKind = (tariff) => {
+  if (!tariff) return null;
+  if (tariff.kind) return tariff.kind === "vds" ? "vps" : tariff.kind;
+  const name = (tariff.name || "").toLowerCase();
+  if (name.includes("host")) return "hosting";
+  if (name.includes("vps") || name.includes("vds")) return "vps";
+  if (name.includes("colocation")) return "colocation";
+  return "other";
+};
 
-  useEffect(() => {
-    if (orderId) {
-      const decodedOrderId = decodeURIComponent(orderId);
-      setSelectedTariff(decodedOrderId);
-    } else {
-      setSelectedTariff(null);
-      setTariffDetails(null);
-      setDomainConfig({ domain: "", extension: "" });
-      setSelectedPlan(null);
-      setSelectedOS(null);
-    }
-  }, [orderId]);
+const splitLines = (text) => (text ? text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean) : []);
+const DOMAIN_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/i;
 
-  useEffect(() => {
-    const fetchServices = async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        const token = localStorage.getItem("access_token");
-        if (!token) {
-          throw new Error(t("auth_issue"));
-        }
+/* ------------------------------ Katalog ------------------------------ */
 
-        const langPrefix = i18n.language === "uz" ? "" : `${i18n.language}/`;
-        const apiUrl = `${apiUrlenv}${langPrefix}user-side-services/services-with-tariff-names/?limit=10&offset=0`;
-
-        const response = await fetch(apiUrl, {
-          method: "GET",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
-        });
-
-        if (!response.ok) {
-          throw new Error(`${t("data_retrieval_error")} (Status: ${response.status})`);
-        }
-
-        const data = await response.json();
-        setServices(data.results || []);
-      } catch (err) {
-        console.error("Error fetching services:", err);
-        setError(err.message);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    const fetchColocationAddons = async () => {
-      try {
-        const token = localStorage.getItem("access_token");
-        if (!token) {
-          throw new Error(t("auth_issue"));
-        }
-
-        const langPrefix = i18n.language === "uz" ? "" : `${i18n.language}/`;
-        const apiUrl = `${apiUrlenv}${langPrefix}user-side-services/active-colocation-addons/?limit=10&offset=0`;
-
-        const response = await fetch(apiUrl, {
-          method: "GET",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
-        });
-
-        if (!response.ok) {
-          throw new Error(`${t("data_retrieval_error")} (Status: ${response.status})`);
-        }
-
-        const data = await response.json();
-        setColocationAddons(data.results || []);
-      } catch (err) {
-        console.error("Error fetching colocation addons:", err);
-      }
-    };
-
-    const fetchOperatingSystems = async () => {
-      try {
-        const token = localStorage.getItem("access_token");
-        if (!token) {
-          throw new Error(t("auth_issue"));
-        }
-
-        const langPrefix = i18n.language === "uz" ? "" : `${i18n.language}/`;
-        const apiUrl = `${apiUrlenv}${langPrefix}user-side-services/operating-systems/?limit=10&offset=0`;
-
-        const response = await fetch(apiUrl, {
-          method: "GET",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
-        });
-
-        if (!response.ok) {
-          throw new Error(`${t("data_retrieval_error")} (Status: ${response.status})`);
-        }
-
-        const data = await response.json();
-        setOperatingSystems(data.results || []);
-      } catch (err) {
-        console.error("Error fetching operating systems:", err);
-      }
-    };
-
-    fetchServices();
-    fetchColocationAddons();
-    fetchOperatingSystems();
-  }, [i18n.language, t]);
-
-  useEffect(() => {
-    const fetchTariffDetails = async () => {
-      if (!selectedTariff) return;
-
-      setLoading(true);
-      setError(null);
-      try {
-        const token = localStorage.getItem("access_token");
-        if (!token) {
-          throw new Error(t("auth_issue"));
-        }
-
-        const langPrefix = i18n.language === "uz" ? "" : `${i18n.language}/`;
-        const apiUrl = `${apiUrlenv}${langPrefix}user-side-services/tariff-with-plans-by-tariff-name/${encodeURIComponent(selectedTariff)}/`;
-
-        const response = await fetch(apiUrl, {
-          method: "GET",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
-        });
-
-        if (!response.ok) {
-          throw new Error(`${t("tariff_details_error")} (Status: ${response.status})`);
-        }
-
-        const data = await response.json();
-        console.log(data);
-        
-        setTariffDetails(data);
-        setSelectedPlan(data.plans && data.plans.length > 0 ? data.plans[0] : null);
-        if (data.name.toLowerCase().includes("host")) {
-          setDomainConfig({ domain: "", extension: "" });
-          setSelectedOS(null);
-        } else if (data.name.toLowerCase().includes("vps")) {
-          setDomainConfig(null);
-          setSelectedOS(operatingSystems[0] || null);
-        } else if (data.name.toLowerCase().includes("colocation")) {
-          setDomainConfig(null);
-          setSelectedOS(null);
-        }
-      } catch (err) {
-        console.error("Error fetching tariff details:", err);
-        setError(err.message);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchTariffDetails();
-  }, [selectedTariff, i18n.language, t, operatingSystems]);
-
-  const handleAddToCart = async () => {
-    if (!selectedTariff || !tariffDetails || !selectedPlan?.id) {
-      setError(t("missing_details"));
-      return;
-    }
-  
-    if (tariffDetails.name.toLowerCase().includes("host") && !domainConfig.domain) {
-      setError(t("domain_required"));
-      return;
-    }
-  
-    if (tariffDetails.name.toLowerCase().includes("vps") && !selectedPlan) {
-      setError(t("os_required"));
-      return;
-    }
-  
-    setLoading(true);
-    try {
-      const token = localStorage.getItem("access_token");
-      if (!token) throw new Error(t("auth_issue"));
-  
-      const addToCartPromises = [];
-  
-      const basePayload = {
-        plan: selectedPlan.id,
-        cart: 1,
-        configs: {
-          plan_details: selectedPlan.discounted_monthly_price,
-          tariff_name: selectedPlan.tariff_name, // 🟢 butun obyektni qo‘shamiz
-          period_months: selectedPlan.period_months, // 🟢 butun obyektni qo‘shamiz
-        },
-      };
-  
-      if (tariffDetails.name.toLowerCase().includes("colocation")) {
-        basePayload.configs.colocation = tariffDetails.name;
-        if (selectedAddon) {
-          basePayload.configs.addon = selectedAddon.name;
-        }if (selectedAddon) {
-          basePayload.configs.addon_id = selectedAddon.id;
-        }
-      } else if (tariffDetails.name.toLowerCase().includes("host")) {
-        basePayload.configs.domain = `${domainConfig.domain}${domainConfig.extension || ""}`;
-      } else if (tariffDetails.name.toLowerCase().includes("vps")) {
-        basePayload.configs.vps = tariffDetails.name; 
-        if (selectedOS) {
-          basePayload.configs.vps_os = selectedOS
-        }// VPS-250 kabi
-      } else {
-        basePayload.configs.type = tariffDetails.name;
-      }
-  
-      addToCartPromises.push(
-        fetch(`${apiUrlenv}shopping-cart-item/auth-user-cart-item/create/`, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(basePayload),
-        })
-      );
-  
-      const responses = await Promise.all(addToCartPromises);
-      for (const response of responses) {
-        if (!response.ok) {
-          const errorData = await response.json();
-          throw new Error(errorData.detail || errorData.plan?.[0] || t("cart_item_creation_error"));
-        }
-      }
-  
-      navigate("/admin/cart");
-    } catch (err) {
-      console.error("Error adding to cart:", err);
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-  
-
-  const handleBack = () => {
-    setSelectedTariff(null);
-    setTariffDetails(null);
-    setDomainConfig({ domain: "", extension: "" });
-    setSelectedPlan(null);
-    setSelectedOS(null);
-    navigate("/admin/order");
-  };
-
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900">
-        <div className="text-center">
-          <div className="inline-block animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-blue-500 mb-4"></div>
-          <p className="text-gray-700 dark:text-gray-300">{t("loading_status")}</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900">
-        <div className="max-w-md w-full bg-white dark:bg-gray-800 rounded-lg shadow-md p-6 text-center">
-          <div className="text-red-500 text-4xl mb-4">⚠️</div>
-          <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-2">{t("error_status")}</h2>
-          <p className="text-gray-700 dark:text-gray-300 mb-6">{error}</p>
-          <button
-            onClick={() => window.location.reload()}
-            className="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg transition-colors"
-          >
-            {t("retry")}
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  if (selectedTariff && tariffDetails) {
-    const properties = tariffDetails.properties
-      ? tariffDetails.properties.split("\r\n").filter((prop) => prop.trim())
-      : [];
-
-    return (
-      <div className="min-h-screen bg-gray-50 dark:bg-gray-900 py-8 px-4 sm:px-6 lg:px-8">
-        <div className="max-w-4xl mx-auto">
-          <button
-            onClick={handleBack}
-            className="flex items-center text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 mb-6 transition-colors"
-          >
-            <FiArrowLeft className="mr-2" />
-            {t("go_back")}
-          </button>
-
-          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-md overflow-hidden">
-            <div className="p-6 border-b border-gray-200 dark:border-gray-700">
-              <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{tariffDetails.name || t("tariff_summary")}</h1>
-              <p className="text-gray-600 dark:text-gray-400 mt-1">{tariffDetails.description || t("no_description")}</p>
-            </div>
-
-            <div className="p-6">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div>
-                  <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">{t("plan_details")}</h2>
-
-                  {tariffDetails.plans && tariffDetails.plans.length > 0 ? (
-                    <div className="space-y-3">
-                      {tariffDetails.plans.map((plan) => (
-                        <div
-                          key={plan.id}
-                          className={`border rounded-lg p-4 cursor-pointer transition-all ${selectedPlan?.id === plan.id
-                            ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
-                            : 'border-gray-200 dark:border-gray-700 hover:border-blue-300'
-                            }`}
-                          onClick={() => setSelectedPlan(plan)}
-                        >
-                          <div className="flex justify-between items-center">
-                            <div>
-                              <h3 className="font-medium text-gray-900 dark:text-white">
-                                {t("duration_period", { count: plan.period_months })}
-                              </h3>
-                              <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-                                {plan.discounted_monthly_price ? `${plan.discounted_monthly_price} ${t("currency_code")}/month` : t("free")}
-                              </p>
-                            </div>
-                            {selectedPlan?.id === plan.id && (
-                              <div className="w-6 h-6 rounded-full bg-blue-500 flex items-center justify-center">
-                                <FiCheck className="text-white text-sm" />
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-gray-500 dark:text-gray-400">{t("no_plans_found")}</p>
-                  )}
-                </div>
-
-                <div>
-                  <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">{t("configuration")}</h2>
-
-                  {tariffDetails.name.toLowerCase().includes("host") && (
-                    <div className="mb-6">
-                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                        {t("domain_configuration")}
-                      </label>
-                      <div className="flex">
-                        {/* Domain nomi */}
-                        <input
-                          type="text"
-                          value={domainConfig.domain}
-                          onChange={(e) =>
-                            setDomainConfig({ ...domainConfig, domain: e.target.value })
-                          }
-                          placeholder={t("enter_domain_name")}
-                          className="flex-1 rounded-l-md border border-r-0 border-gray-300 dark:border-gray-600 dark:bg-gray-700 px-3 py-2 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                        />
-
-                        {/* Extension */}
-                        <input
-                          type="text"
-                          value={domainConfig.extension}
-                          onChange={(e) =>
-                            setDomainConfig({ ...domainConfig, extension: e.target.value })
-                          }
-                          placeholder=".com"
-                          className="w-28 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 px-3 py-2 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                        />
-                      </div>
-                    </div>
-                  )}
-
-
-                  {tariffDetails.name.toLowerCase().includes("vps") && operatingSystems.length > 0 && (
-                    <div className="mb-6">
-                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                        {t("operating_system")}
-                      </label>
-                      <select
-                        className="w-full rounded-md border border-gray-300 dark:border-gray-600 dark:bg-gray-700 px-3 py-2 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                        value={selectedOS ? selectedOS.id : ""}
-                        onChange={(e) => {
-                          const os = operatingSystems.find((os) => os.id === parseInt(e.target.value));
-                          setSelectedOS(os);
-                        }}
-                      >
-                        <option value="" disabled>{t("select_os")}</option>
-                        {operatingSystems.map((os) => (
-                          <option key={os.id} value={os.id}>
-                            {os.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-
-                  {tariffDetails.name.toLowerCase().includes("colocation") && colocationAddons.length > 0 && (
-                    <div className="mb-6">
-                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                        {t("colocation_addons")}
-                      </label>
-                      <select
-                        className="w-full rounded-md border border-gray-300 dark:border-gray-600 dark:bg-gray-700 px-3 py-2 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                        value={selectedAddon ? selectedAddon.id : ""}
-                        onChange={(e) => {
-                          const addon = colocationAddons.find(a => a.id === parseInt(e.target.value));
-                          setSelectedAddon(addon);
-                          
-                        }}
-                      >
-                        <option value="" disabled>{t("select_addon")}</option>
-                        {colocationAddons.map((addon) => (
-                          <option key={addon.id} value={addon.id}>
-                            {addon.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-
-                  {properties.length > 0 && (
-                    <div>
-                      <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{t("features")}</h3>
-                      <ul className="space-y-2">
-                        {properties.map((prop, index) => (
-                          <li key={index} className="flex items-center">
-                            <FiCheck className="text-green-500 mr-2" />
-                            <span className="text-sm text-gray-600 dark:text-gray-400">{prop}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className="mt-8 pt-6 border-t border-gray-200 dark:border-gray-700">
-                <button
-                  onClick={handleAddToCart}
-                  disabled={loading}
-                  className="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white font-medium py-3 px-4 rounded-md transition-colors flex items-center justify-center"
-                >
-                  {loading ? (
-                    <>
-                      <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
-                      {t("processing")}
-                    </>
-                  ) : (
-                    t("add_to_cart")
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
+const TariffCard = ({ tariff, featured, onSelect }) => {
+  const { t } = useTranslation();
+  const Icon = serviceIcon(tariff.kind);
+  const features = splitLines(tariff.properties);
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 py-8 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-6xl mx-auto">
-        <div className="text-center mb-10">
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-white">{t("service_offerings")}</h1>
-          <p className="text-gray-600 dark:text-gray-400 mt-2">
-            {t("choose_from_our_wide_range_of_services")}
-          </p>
-        </div>
-
-        {services.length > 0 ? (
-          <div className="space-y-12">
-            {services.map((service) => (
-              <div key={service.id} className="bg-white dark:bg-gray-800 rounded-xl shadow-md overflow-hidden">
-                <div className="p-6 border-b border-gray-200 dark:border-gray-700">
-                  <h2 className="text-xl font-semibold text-gray-900 dark:text-white">{service.name}</h2>
-                  <p className="text-gray-600 dark:text-gray-400 mt-1">{service.description}</p>
-                </div>
-
-                <div className="p-6">
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                    {Array.isArray(service.tariffs) && service.tariffs.length > 0 ? (
-                      service.tariffs.map((tariff) => (
-                        <div
-                          key={tariff.id}
-                          className="border border-gray-200 dark:border-gray-700 rounded-lg p-6 hover:shadow-lg transition-all cursor-pointer bg-white dark:bg-gray-800"
-                          onClick={() => navigate(`/admin/order/${encodeURIComponent(tariff.name)}`)}
-                        >
-                          <div className="flex justify-between items-start mb-4">
-                            <h3 className="text-lg font-semibold text-gray-900 dark:text-white">{tariff.name}</h3>
-                            <span className="bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200 text-xs font-medium px-2 py-1 rounded-full">
-                              {tariff.rating || 8}/10
-                            </span>
-                          </div>
-
-                          <p className="text-gray-600 dark:text-gray-400 text-sm mb-4">{tariff.description}</p>
-
-                          <button className="w-full bg-blue-600 hover:bg-blue-700 text-white py-2 rounded-md transition-colors">
-                            {t("select_plan")}
-                          </button>
-                        </div>
-                      ))
-                    ) : (
-                      <div className="col-span-full text-center py-8">
-                        <p className="text-gray-500 dark:text-gray-400">{t("no_tariffs_found")}</p>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
+    <div
+      className={cn(
+        "relative flex flex-col rounded-2xl border bg-white p-6 transition dark:bg-slate-900",
+        featured ? "border-brand-500 shadow-pop ring-1 ring-brand-500" : "border-slate-200 shadow-card hover:border-slate-300 hover:shadow-pop dark:border-slate-800 dark:hover:border-slate-700"
+      )}
+    >
+      {featured && (
+        <span className="absolute -top-3 left-6 inline-flex items-center gap-1 rounded-full bg-brand-600 px-2.5 py-0.5 text-xs font-semibold text-white shadow-sm">
+          <LuStar className="h-3 w-3" />
+          {t("order_page.popular")}
+        </span>
+      )}
+      <div className="flex items-center gap-3">
+        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-300">
+          <Icon className="h-5 w-5" />
+        </span>
+        <h3 className="text-lg font-semibold">{tariff.name}</h3>
+      </div>
+      {tariff.description && <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">{tariff.description}</p>}
+      <div className="mt-5">
+        {tariff.starting_price ? (
+          <>
+            <p className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">{t("order_page.from")}</p>
+            <p className="mt-1 flex items-baseline gap-1.5">
+              <span className="tabular text-[28px] font-semibold leading-none text-slate-900 dark:text-white">{formatMoney(tariff.starting_price)}</span>
+              <span className="text-sm text-slate-500 dark:text-slate-400">/ {t("per_month")}</span>
+            </p>
+          </>
         ) : (
-          <div className="text-center py-12">
-            <div className="mx-auto h-16 w-16 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center mb-4">
-              <FiServer className="h-8 w-8 text-gray-400 dark:text-gray-500" />
-            </div>
-            <h3 className="text-lg font-medium text-gray-900 dark:text-white mb-2">{t("no_services_found")}</h3>
-            <p className="text-gray-500 dark:text-gray-400">{t("try_again_later")}</p>
-          </div>
+          <p className="text-sm text-slate-500">{t("no_plans_found")}</p>
         )}
+      </div>
+      {features.length > 0 && (
+        <ul className="mt-5 space-y-2.5 border-t border-slate-100 pt-5 dark:border-slate-800">
+          {features.map((feature) => (
+            <li key={feature} className="flex items-start gap-2.5 text-sm text-slate-600 dark:text-slate-300">
+              <LuCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
+              {feature}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="mt-auto pt-6">
+        <Button block variant={featured ? "primary" : "secondary"} onClick={onSelect}>
+          {t("select_plan")}
+        </Button>
       </div>
     </div>
   );
+};
+
+const Catalog = ({ services }) => {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const [active, setActive] = useState(services[0]?.id);
+  const service = services.find((s) => s.id === active) || services[0];
+  const tariffs = useMemo(() => service?.tariffs || [], [service]);
+  // "Mashhur" — 3+ tarif bo'lsa o'rtadagisi (odatda eng ko'p tanlanadigan)
+  const featuredId = tariffs.length >= 3 ? tariffs[Math.floor(tariffs.length / 2)]?.id : null;
+
+  return (
+    <>
+      <PageHeader title={t("service_offerings")} description={t("choose_from_our_wide_range_of_services")} />
+      {services.length > 1 && (
+        <Tabs className="mb-6" tabs={services.map((s) => ({ value: s.id, label: s.name }))} value={service?.id} onChange={setActive} />
+      )}
+      {service?.description && <p className="mb-6 text-slate-500 dark:text-slate-400">{service.description}</p>}
+      {tariffs.length ? (
+        <div className="grid gap-6 pt-3 md:grid-cols-2 xl:grid-cols-3">
+          {tariffs.map((tariff) => (
+            <TariffCard key={tariff.id} tariff={tariff} featured={tariff.id === featuredId} onSelect={() => navigate(`/admin/order/${encodeURIComponent(tariff.name)}`)} />
+          ))}
+        </div>
+      ) : (
+        <Card>
+          <EmptyState icon={LuServerCrash} title={t("no_tariffs_found")} text={t("try_again_later")} />
+        </Card>
+      )}
+    </>
+  );
+};
+
+/* ---------------------------- Konfigurator ---------------------------- */
+
+const Configurator = ({ tariff, operatingSystems, addons }) => {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const { refresh } = useShell();
+  const kind = tariffKind(tariff);
+  const plans = tariff.plans || [];
+  const [planId, setPlanId] = useState(plans[0]?.id);
+  const [domain, setDomain] = useState({ name: "", zone: ".uz" });
+  const [osId, setOsId] = useState(operatingSystems[0]?.id || "");
+  const [addonId, setAddonId] = useState("");
+  const [errors, setErrors] = useState({});
+  const [error, setError] = useState(null);
+  const [saving, setSaving] = useState(false);
+
+  // OS ro'yxati tarifdan keyin kelishi mumkin — kelganda birinchisini tanlaymiz
+  useEffect(() => {
+    if (!osId && operatingSystems.length) setOsId(operatingSystems[0].id);
+  }, [osId, operatingSystems]);
+
+  const plan = plans.find((p) => p.id === planId) || plans[0];
+  const features = splitLines(tariff.properties);
+  const os = operatingSystems.find((o) => String(o.id) === String(osId));
+  const addon = addons.find((a) => String(a.id) === String(addonId));
+  const extrasMonthly = Number(os?.monthly_price || 0) + Number(addon?.monthly_price || 0);
+  const monthly = Number(plan?.discounted_monthly_price || 0) + extrasMonthly;
+  const months = plan?.period_months || 1;
+  const savings = (Number(plan?.monthly_price || 0) - Number(plan?.discounted_monthly_price || 0)) * months;
+  const Icon = serviceIcon(kind);
+
+  const addToCart = async () => {
+    const e = {};
+    if (!plan) e.plan = t("missing_details");
+    if (kind === "hosting" && !DOMAIN_RE.test(domain.name)) e.domain = t("domain_required");
+    if (kind === "vps" && !os) e.os = t("os_required");
+    setErrors(e);
+    if (Object.keys(e).length) return;
+
+    // Narx YUBORILMAYDI — uni server hisoblaydi va `configs.plan_details` da qaytaradi.
+    const payload = { plan: plan.id, configs: {} };
+    if (kind === "colocation") {
+      payload.configs.colocation = tariff.name;
+      if (addon) Object.assign(payload.configs, { addon: addon.name, addon_id: addon.id });
+    } else if (kind === "hosting") {
+      payload.configs.domain = `${domain.name.toLowerCase()}${domain.zone}`;
+    } else if (kind === "vps") {
+      Object.assign(payload.configs, { vps: tariff.name, os_id: os.id });
+    } else {
+      payload.configs.type = tariff.name;
+    }
+
+    setSaving(true);
+    setError(null);
+    try {
+      await cartApi.addItem(payload);
+      refresh();
+      navigate("/admin/cart");
+    } catch (err) {
+      setError(getErrorMessage(err, t("cart_item_creation_error")));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <>
+      <Button to="/admin/order" variant="ghost" size="sm" icon={LuArrowLeft} className="-ml-2 mb-4">
+        {t("go_back")}
+      </Button>
+      <PageHeader eyebrow={tariff.service_name} title={tariff.name} description={tariff.description || t("no_description")} />
+
+      {error && <Alert tone="danger" className="mb-6" onClose={() => setError(null)}>{error}</Alert>}
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="space-y-6">
+          <Card>
+            <CardHeader title={t("order_page.billing_period")} description={t("order_page.billing_period_hint")} />
+            <CardBody>
+              {plans.length ? (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {plans.map((p) => (
+                    <ChoiceCard
+                      key={p.id}
+                      selected={p.id === plan?.id}
+                      onClick={() => setPlanId(p.id)}
+                      title={t("duration_period", { count: p.period_months })}
+                      description={`${formatMoney(p.discounted_monthly_price)} / ${t("per_month")}`}
+                      aside={Number(p.discount) > 0 ? <Badge tone="green">−{p.discount}%</Badge> : null}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm text-slate-500">{t("no_plans_found")}</p>
+              )}
+              {errors.plan && <p className="form-error mt-2">{errors.plan}</p>}
+            </CardBody>
+          </Card>
+
+          {kind !== "other" && (
+            <Card>
+              <CardHeader title={t("configuration")} />
+              <CardBody className="space-y-5">
+                {kind === "hosting" && (
+                  <Field label={t("domain_configuration")} htmlFor="domain" error={errors.domain} hint={t("order_page.domain_hint")} required>
+                    <div className="flex">
+                      <Input
+                        id="domain"
+                        value={domain.name}
+                        invalid={Boolean(errors.domain)}
+                        onChange={(e) => setDomain((d) => ({ ...d, name: e.target.value.trim() }))}
+                        placeholder={t("enter_domain_name")}
+                        className="rounded-r-none"
+                      />
+                      <Select value={domain.zone} onChange={(e) => setDomain((d) => ({ ...d, zone: e.target.value }))} className="w-28 rounded-l-none border-l-0" aria-label="zone">
+                        {[".uz", ".com", ".net", ".org", ".io"].map((z) => (
+                          <option key={z} value={z}>{z}</option>
+                        ))}
+                      </Select>
+                    </div>
+                  </Field>
+                )}
+                {kind === "vps" && (
+                  <Field label={t("operating_system")} htmlFor="os" error={errors.os} required>
+                    <Select id="os" value={osId} invalid={Boolean(errors.os)} onChange={(e) => setOsId(e.target.value)}>
+                      <option value="" disabled>{t("select_os")}</option>
+                      {operatingSystems.map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.name}
+                          {Number(o.monthly_price) > 0 ? ` (+${formatMoney(o.monthly_price)})` : ""}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                )}
+                {kind === "colocation" && (
+                  <Field label={t("colocation_addons")} htmlFor="addon" hint={t("order_page.optional")}>
+                    <Select id="addon" value={addonId} onChange={(e) => setAddonId(e.target.value)}>
+                      <option value="">{t("order_page.no_addon")}</option>
+                      {addons.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name}
+                          {Number(a.monthly_price) > 0 ? ` (+${formatMoney(a.monthly_price)})` : ""}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                )}
+              </CardBody>
+            </Card>
+          )}
+
+          {features.length > 0 && (
+            <Card>
+              <CardHeader title={t("features")} />
+              <CardBody>
+                <ul className="grid gap-3 sm:grid-cols-2">
+                  {features.map((f) => (
+                    <li key={f} className="flex items-center gap-2.5 text-sm text-slate-700 dark:text-slate-300">
+                      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400">
+                        <LuCheck className="h-3 w-3" />
+                      </span>
+                      {f}
+                    </li>
+                  ))}
+                </ul>
+              </CardBody>
+            </Card>
+          )}
+        </div>
+
+        {/* Buyurtma xulosasi */}
+        <div>
+          <Card className="lg:sticky lg:top-24">
+            <CardHeader title={t("order_summary")} />
+            <CardBody className="space-y-4">
+              <div className="flex items-center gap-3">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-300">
+                  <Icon className="h-5 w-5" />
+                </span>
+                <div>
+                  <p className="font-semibold text-slate-900 dark:text-white">{tariff.name}</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{t("duration_period", { count: months })}</p>
+                </div>
+              </div>
+              <dl className="space-y-2.5 border-t border-slate-100 pt-4 text-sm dark:border-slate-800">
+                <div className="flex justify-between">
+                  <dt className="text-slate-500 dark:text-slate-400">{t("order_page.base_price")}</dt>
+                  <dd className="tabular text-slate-900 dark:text-white">{formatMoney(plan?.discounted_monthly_price || 0)}</dd>
+                </div>
+                {extrasMonthly > 0 && (
+                  <div className="flex justify-between">
+                    <dt className="text-slate-500 dark:text-slate-400">{t("order_page.extras")}</dt>
+                    <dd className="tabular text-slate-900 dark:text-white">+{formatMoney(extrasMonthly)}</dd>
+                  </div>
+                )}
+                <div className="flex justify-between">
+                  <dt className="text-slate-500 dark:text-slate-400">{t("order_page.period")}</dt>
+                  <dd className="tabular text-slate-900 dark:text-white">× {months}</dd>
+                </div>
+                {savings > 0 && (
+                  <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
+                    <dt>{t("order_page.savings")}</dt>
+                    <dd className="tabular font-medium">−{formatMoney(savings)}</dd>
+                  </div>
+                )}
+              </dl>
+              <div className="flex items-end justify-between border-t border-slate-100 pt-4 dark:border-slate-800">
+                <span className="text-sm font-medium text-slate-700 dark:text-slate-300">{t("total")}</span>
+                <span className="tabular text-2xl font-semibold text-slate-900 dark:text-white">{formatMoney(monthly * months)}</span>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400">{t("order_page.final_price_note")}</p>
+              <Button size="lg" block icon={LuShoppingCart} loading={saving} onClick={addToCart} disabled={!plans.length}>
+                {t("add_to_cart")}
+              </Button>
+            </CardBody>
+          </Card>
+        </div>
+      </div>
+    </>
+  );
+};
+
+/* ------------------------------ Sahifa ------------------------------ */
+
+const Order = () => {
+  const { t, i18n } = useTranslation();
+  const { orderId } = useParams();
+  const tariffName = orderId ? decodeURIComponent(orderId) : null;
+  const [catalog, setCatalog] = useState({ services: [], operatingSystems: [], addons: [] });
+  const [tariff, setTariff] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([
+      catalogApi.services(),
+      catalogApi.colocationAddons().catch(() => ({ data: [] })),
+      catalogApi.operatingSystems().catch(() => ({ data: [] })),
+    ])
+      .then(([services, addons, os]) => {
+        if (cancelled) return;
+        setCatalog({ services: listFrom(services.data), addons: listFrom(addons.data), operatingSystems: listFrom(os.data) });
+      })
+      .catch((err) => !cancelled && setError(getErrorMessage(err, t("data_retrieval_error"))))
+      .finally(() => !cancelled && !tariffName && setLoading(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [i18n.resolvedLanguage, t, tariffName]);
+
+  useEffect(() => {
+    if (!tariffName) {
+      setTariff(null);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    catalogApi
+      .tariff(tariffName)
+      .then(({ data }) => !cancelled && setTariff(data))
+      .catch((err) => !cancelled && setError(getErrorMessage(err, t("tariff_details_error"))))
+      .finally(() => !cancelled && setLoading(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [tariffName, i18n.resolvedLanguage, t]);
+
+  if (loading) return <PageLoader />;
+
+  if (error) {
+    return (
+      <Card>
+        <EmptyState
+          icon={LuServerCrash}
+          title={t("error_status")}
+          text={error}
+          action={<Button variant="secondary" onClick={() => window.location.reload()}>{t("retry")}</Button>}
+        />
+      </Card>
+    );
+  }
+
+  if (tariffName && tariff) {
+    return <Configurator key={tariff.id} tariff={tariff} operatingSystems={catalog.operatingSystems} addons={catalog.addons} />;
+  }
+
+  if (!catalog.services.length) {
+    return (
+      <Card>
+        <EmptyState icon={LuServerCrash} title={t("no_services_found")} text={t("try_again_later")} />
+      </Card>
+    );
+  }
+
+  return <Catalog services={catalog.services} />;
 };
 
 export default Order;

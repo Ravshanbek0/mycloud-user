@@ -1,271 +1,276 @@
-import React, { useState } from "react";
-import { IoWalletOutline } from "react-icons/io5";
-import { FiDownload, FiFilter, FiSearch } from "react-icons/fi";
+import React, { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { LuArrowDownLeft, LuArrowUpRight, LuCreditCard, LuDownload, LuPlus, LuSearch, LuWallet } from "react-icons/lu";
+import { Alert, Button, Card, CardBody, CardHeader, ChoiceCard, cn, EmptyState, Field, Input, PageHeader, Skeleton, StatusBadge, Tabs } from "components/ui";
+import PaymentResultNotice from "components/payment/PaymentResultNotice";
+import { billingApi, formatDateTime, formatMoney, getErrorMessage, listFrom } from "service/api";
+
+const TOPUP_METHODS = ["click", "payme"];
+const PROVIDER_NAMES = { click: "Click", payme: "Payme", bank: "Bank", bank_transaction: "Bank" };
+const MIN_TOPUP = 1000;
+
+/** Balansga ta'sir qilgan tranzaksiya (karta/bank orqali to'g'ridan-to'g'ri to'langan invoys emas). */
+const affectsBalance = (p) => p.balance_after !== null && p.balance_after !== undefined;
+
+/** Joriy ro'yxatni CSV qilib yuklab beradi (Excel o'qishi uchun BOM bilan). */
+const exportCsv = (rows, t) => {
+  const header = ["ID", t("payments_page.csv.date"), t("payments_page.csv.description"), t("payments_page.csv.direction"),
+    t("payments_page.csv.status"), t("payments_page.csv.amount"), t("payments_page.csv.invoice")];
+  const escape = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+  const lines = rows.map((p) =>
+    [p.id, p.date, describe(p, t), t(`payments_page.${p.type}`), t(p.status), p.amount, p.invoice_number || ""]
+      .map(escape)
+      .join(",")
+  );
+  const blob = new Blob(["\uFEFF" + [header.join(","), ...lines].join("\n")], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `payments-${new Date().toISOString().slice(0, 10)}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
+};
+
+/** Backend tavsifi o'zbekcha saqlanadi; interfeys tilida turi bo'yicha ko'rsatamiz. */
+const describe = (p, t) => {
+  if (p.kind === "deposit") return t("payments_page.kind.deposit");
+  if (p.kind === "payment") return t("payments_page.kind.payment", { invoice: p.invoice_number || "" });
+  if (p.kind === "refund") return t("payments_page.kind.refund");
+  return p.description;
+};
 
 const Payments = () => {
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState("all");
-  const [amount, setAmount] = useState(120000);
+  const [amount, setAmount] = useState(100000);
+  const [topUpMethod, setTopUpMethod] = useState("click");
+  const [topUpLoading, setTopUpLoading] = useState(false);
+  const [topUpError, setTopUpError] = useState(null);
+  const [transactions, setTransactions] = useState([]);
+  const [summary, setSummary] = useState({ balance: "0", total_income: "0", total_expenses: "0", payment_demo: false });
+  const [search, setSearch] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
-  // Sample payment data
-  const paymentData = {
-    all: [
-      {
-        id: "PAY-2023-001",
-        description: "Domain renewal - example.uz",
-        date: "2023-10-15",
-        amount: 249000,
-        status: "completed",
-        type: "outgoing"
-      },
-      {
-        id: "PAY-2023-002",
-        description: "Top up balance",
-        date: "2023-10-10",
-        amount: 500000,
-        status: "completed",
-        type: "incoming"
-      },
-      {
-        id: "PAY-2023-003",
-        description: "Web hosting - Business plan",
-        date: "2023-10-05",
-        amount: 199000,
-        status: "completed",
-        type: "outgoing"
+  useEffect(() => {
+    const load = async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const [txRes, summaryRes] = await Promise.all([billingApi.transactions(), billingApi.summary()]);
+        setTransactions(listFrom(txRes.data));
+        setSummary(summaryRes.data);
+      } catch (err) {
+        setError(getErrorMessage(err));
+      } finally {
+        setLoading(false);
       }
-    ],
-    incoming: [
-      {
-        id: "PAY-2023-002",
-        description: "Top up balance",
-        date: "2023-10-10",
-        amount: 500000,
-        status: "completed",
-        type: "incoming"
-      }
-    ],
-    outgoing: [
-      {
-        id: "PAY-2023-001",
-        description: "Domain renewal - example.uz",
-        date: "2023-10-15",
-        amount: 249000,
-        status: "completed",
-        type: "outgoing"
-      },
-      {
-        id: "PAY-2023-003",
-        description: "Web hosting - Business plan",
-        date: "2023-10-05",
-        amount: 199000,
-        status: "completed",
-        type: "outgoing"
-      }
-    ]
+    };
+    load();
+  }, []);
+
+  const currentPayments = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return transactions
+      .filter((p) => activeTab === "all" || p.type === activeTab)
+      .filter(
+        (p) =>
+          !term ||
+          describe(p, t).toLowerCase().includes(term) ||
+          (p.invoice_number || "").toLowerCase().includes(term) ||
+          String(p.id).includes(term)
+      );
+  }, [transactions, activeTab, search, t]);
+
+  // Balansning sof o'zgarishi: faqat bajarilgan va balansga ta'sir qilgan tranzaksiyalar.
+  // Click/bank orqali to'g'ridan-to'g'ri to'langan invoyslar balansga tegmaydi.
+  const totalAmount = currentPayments
+    .filter((p) => p.status === "completed" && affectsBalance(p))
+    .reduce((sum, p) => sum + (p.type === "incoming" ? 1 : -1) * Number(p.amount), 0);
+
+  const handleTopUp = async () => {
+    setTopUpError(null);
+    if (!amount || amount < MIN_TOPUP) {
+      setTopUpError(t("payments_page.min_amount", { amount: formatMoney(MIN_TOPUP) }));
+      return;
+    }
+    setTopUpLoading(true);
+    try {
+      const { data } = await billingApi.topUp(amount, topUpMethod);
+      window.location.assign(data.redirect_url);
+    } catch (err) {
+      setTopUpError(getErrorMessage(err));
+    } finally {
+      setTopUpLoading(false);
+    }
   };
 
-  const currentPayments = paymentData[activeTab];
-  const totalAmount = currentPayments.reduce((sum, payment) => sum + payment.amount, 0);
-
   return (
-    <div className="min-h-screen bg-gray-50 pt-12 dark:bg-[#0B1437] px-4 sm:px-6 lg:px-8">
-      <div className="max-w-7xl mx-auto">
-        {/* Header */}
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-white">
-            {t("Payment History")}
-          </h1>
-          <p className="mt-2 text-gray-600 dark:text-gray-400">
-            {t("Manage your account balance and payment activities")}
-          </p>
-        </div>
+    <>
+      <PageHeader
+        title={t("Payment History")}
+        description={t("Manage your account balance and payment activities")}
+      />
+      <PaymentResultNotice />
+      {error && <Alert tone="danger" className="mb-6">{error}</Alert>}
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Balance Summary Card */}
-          <div className="lg:col-span-1">
-            <div className="bg-gradient-to-br from-blue-600 to-blue-800 rounded-2xl shadow-lg p-6 text-white">
-              <h2 className="text-lg font-medium mb-2">{t("Current Balance")}</h2>
-              <p className="text-3xl font-bold mb-6">1,250,000 {t("UZS")}</p>
-
-              <div className="flex justify-between items-center mb-2">
-                <span className="text-blue-100">{t("Total Income")}</span>
-                <span className="font-semibold">2,500,000 {t("UZS")}</span>
+      <div className="grid gap-6 lg:grid-cols-[360px_minmax(0,1fr)]">
+        <div className="space-y-6">
+          {/* Balans kartasi */}
+          <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-logo via-brand-900 to-brand-700 p-6 text-white shadow-pop">
+            <div className="absolute -right-10 -top-10 h-40 w-40 rounded-full bg-white/10 blur-2xl" />
+            <div className="absolute -bottom-12 -left-8 h-40 w-40 rounded-full bg-accent-500/20 blur-2xl" />
+            <div className="relative">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-medium text-white/70">{t("Current Balance")}</p>
+                <LuWallet className="h-5 w-5 text-white/60" />
               </div>
-
-              <div className="flex justify-between items-center">
-                <span className="text-blue-100">{t("Total Expenses")}</span>
-                <span className="font-semibold">1,250,000 {t("UZS")}</span>
-              </div>
-            </div>
-
-            {/* Top Up Card */}
-            <div className="mt-6 bg-white rounded-2xl shadow-sm p-6 dark:bg-[#111C44]">
-              <h3 className="text-lg font-medium text-gray-900 dark:text-white mb-4">
-                {t("Top up your balance")}
-              </h3>
-
-              <div className="mb-4">
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                  {t("Amount")}
-                </label>
-                <div className="relative">
-                  <input
-                    type="number"
-                    value={amount}
-                    onChange={(e) => setAmount(Number(e.target.value))}
-                    className="w-full rounded-lg border border-gray-300 bg-white px-4 py-3 text-gray-900 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-gray-600 dark:bg-[#1a2a61] dark:text-white"
-                  />
-                  <span className="absolute right-3 top-3 text-gray-500 dark:text-gray-400">
-                    {t("UZS")}
-                  </span>
+              <p className="tabular mt-2 text-[32px] font-semibold leading-tight">{formatMoney(summary.balance)}</p>
+              <div className="mt-6 grid grid-cols-2 gap-4 border-t border-white/15 pt-4">
+                <div>
+                  <p className="flex items-center gap-1 text-xs text-white/60">
+                    <LuArrowDownLeft className="h-3.5 w-3.5" />
+                    {t("Total Income")}
+                  </p>
+                  <p className="tabular mt-0.5 text-sm font-semibold">{formatMoney(summary.total_income)}</p>
+                </div>
+                <div>
+                  <p className="flex items-center gap-1 text-xs text-white/60">
+                    <LuArrowUpRight className="h-3.5 w-3.5" />
+                    {t("Total Expenses")}
+                  </p>
+                  <p className="tabular mt-0.5 text-sm font-semibold">{formatMoney(summary.total_expenses)}</p>
                 </div>
               </div>
+            </div>
+          </div>
 
-              <div className="grid grid-cols-3 gap-2 mb-6">
+          {/* Balansni to'ldirish */}
+          <Card>
+            <CardHeader title={t("Top up your balance")} />
+            <CardBody className="space-y-4">
+              <Field label={t("Amount")} htmlFor="topup-amount" error={topUpError}>
+                <Input
+                  id="topup-amount"
+                  inputMode="numeric"
+                  value={amount ? Number(amount).toLocaleString("ru-RU") : ""}
+                  onChange={(e) => setAmount(Number(e.target.value.replace(/\D/g, "")))}
+                  invalid={Boolean(topUpError)}
+                  suffix={t("UZS")}
+                  className="tabular text-lg font-semibold"
+                />
+              </Field>
+              <div className="grid grid-cols-3 gap-2">
                 {[50000, 100000, 200000].map((value) => (
                   <button
                     key={value}
+                    type="button"
                     onClick={() => setAmount(value)}
-                    className={`py-2 text-sm font-medium rounded-lg ${amount === value
-                        ? "bg-blue-100 text-blue-700 dark:bg-blue-800 dark:text-blue-200"
-                        : "bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600"
-                      }`}
+                    className={cn(
+                      "tabular rounded-lg border py-2 text-sm font-medium transition",
+                      amount === value
+                        ? "border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300"
+                        : "border-slate-200 text-slate-600 hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                    )}
                   >
-                    {value.toLocaleString()}
+                    {value.toLocaleString("ru-RU")}
                   </button>
                 ))}
               </div>
-
-              <button className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 py-3 text-white font-medium hover:bg-blue-700 transition-colors">
-                <IoWalletOutline size={18} />
+              <div className="grid grid-cols-2 gap-2">
+                {TOPUP_METHODS.map((m) => (
+                  <ChoiceCard key={m} selected={topUpMethod === m} onClick={() => setTopUpMethod(m)} icon={LuCreditCard} title={t(`pay_method.${m}`)} />
+                ))}
+              </div>
+              {summary.payment_demo && <Alert tone="info">{t("payment_demo_note")}</Alert>}
+              <Button block size="lg" icon={LuPlus} loading={topUpLoading} onClick={handleTopUp}>
                 {t("Add Funds")}
-              </button>
-            </div>
-          </div>
-
-          {/* Payment History */}
-          <div className="lg:col-span-2">
-            <div className="bg-white rounded-2xl shadow-sm overflow-hidden dark:bg-[#111C44]">
-              {/* Header with tabs and filters */}
-              <div className="border-b border-gray-200 px-6 py-4 dark:border-gray-700">
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between">
-                  <h3 className="text-lg font-medium text-gray-900 dark:text-white mb-4 sm:mb-0">
-                    {t("Payment History")}
-                  </h3>
-
-                  <div className="flex space-x-2">
-                    <div className="relative">
-                      <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
-                        <FiSearch className="h-4 w-4 text-gray-400" />
-                      </div>
-                      <input
-                        type="text"
-                        placeholder={t("Search payments...")}
-                        className="block w-full rounded-md border border-gray-300 bg-white py-2 pl-10 pr-3 text-sm placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:border-gray-600 dark:bg-[#1a2a61] dark:text-white"
-                      />
-                    </div>
-
-                    <button className="inline-flex items-center rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 dark:border-gray-600 dark:bg-[#1a2a61] dark:text-gray-300 dark:hover:bg-gray-800">
-                      <FiFilter className="h-4 w-4 mr-1" />
-                      {t("Filter")}
-                    </button>
-
-                    <button className="inline-flex items-center rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 dark:border-gray-600 dark:bg-[#1a2a61] dark:text-gray-300 dark:hover:bg-gray-800">
-                      <FiDownload className="h-4 w-4 mr-1" />
-                      {t("Export")}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Tabs */}
-                <div className="mt-4 flex space-x-4">
-                  {[
-                    { id: "all", label: t("All Payments") },
-                    { id: "incoming", label: t("Incoming") },
-                    { id: "outgoing", label: t("Outgoing") }
-                  ].map((tab) => (
-                    <button
-                      key={tab.id}
-                      onClick={() => setActiveTab(tab.id)}
-                      className={`px-3 py-2 text-sm font-medium rounded-md ${activeTab === tab.id
-                          ? "bg-blue-100 text-blue-700 dark:bg-blue-800 dark:text-blue-200"
-                          : "text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300"
-                        }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Payment List */}
-              <div className="overflow-hidden">
-                {currentPayments.length > 0 ? (
-                  <ul className="divide-y divide-gray-200 dark:divide-gray-700">
-                    {currentPayments.map((payment) => (
-                      <li key={payment.id} className="px-6 py-4 hover:bg-gray-50 dark:hover:bg-[#1a2a61] transition-colors">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center">
-                            <div className={`flex h-10 w-10 items-center justify-center rounded-full ${payment.type === "incoming"
-                                ? "bg-green-100 text-green-600 dark:bg-green-900 dark:text-green-400"
-                                : "bg-red-100 text-red-600 dark:bg-red-900 dark:text-red-400"
-                              }`}>
-                              <IoWalletOutline className="h-5 w-5" />
-                            </div>
-                            <div className="ml-4">
-                              <h4 className="text-sm font-medium text-gray-900 dark:text-white">
-                                {payment.description}
-                              </h4>
-                              <p className="text-sm text-gray-500 dark:text-gray-400">
-                                {payment.date} • {payment.id}
-                              </p>
-                            </div>
-                          </div>
-                          <div className={`text-sm font-medium ${payment.type === "incoming"
-                              ? "text-green-600 dark:text-green-400"
-                              : "text-red-600 dark:text-red-400"
-                            }`}>
-                            {payment.type === "incoming" ? "+" : "-"} {payment.amount.toLocaleString()} {t("UZS")}
-                          </div>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <div className="px-6 py-12 text-center">
-                    <div className="mx-auto h-16 w-16 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center">
-                      <IoWalletOutline className="h-8 w-8 text-gray-400 dark:text-gray-500" />
-                    </div>
-                    <h3 className="mt-4 text-sm font-medium text-gray-900 dark:text-white">
-                      {t("No payments found")}
-                    </h3>
-                    <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                      {t("Get started by making your first payment")}
-                    </p>
-                  </div>
-                )}
-
-                {/* Summary */}
-                {currentPayments.length > 0 && (
-                  <div className="border-t border-gray-200 bg-gray-50 px-6 py-4 dark:border-gray-700 dark:bg-[#1a2a61]">
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                        {t("Total")}
-                      </span>
-                      <span className="text-sm font-medium text-gray-900 dark:text-white">
-                        {totalAmount.toLocaleString()} {t("UZS")}
-                      </span>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
+              </Button>
+            </CardBody>
+          </Card>
         </div>
+
+        {/* Tranzaksiyalar */}
+        <Card className="h-fit">
+          <CardHeader
+            title={t("Payment History")}
+            actions={
+              <Button variant="secondary" size="sm" icon={LuDownload} onClick={() => exportCsv(currentPayments, t)} disabled={!currentPayments.length}>
+                {t("Export")}
+              </Button>
+            }
+          />
+          <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-3 dark:border-slate-800 sm:px-6 md:flex-row md:items-center md:justify-between">
+            <Tabs
+              value={activeTab}
+              onChange={setActiveTab}
+              tabs={[
+                { value: "all", label: t("All Payments") },
+                { value: "incoming", label: t("Incoming") },
+                { value: "outgoing", label: t("Outgoing") },
+              ]}
+            />
+            <Input icon={LuSearch} value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("Search payments...")} className="md:w-64" />
+          </div>
+
+          {loading ? (
+            <div className="space-y-3 p-6">
+              {[0, 1, 2, 3].map((i) => (
+                <Skeleton key={i} className="h-12" />
+              ))}
+            </div>
+          ) : currentPayments.length ? (
+            <>
+              <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                {currentPayments.map((payment) => {
+                  const incoming = payment.type === "incoming";
+                  const failed = payment.status === "failed";
+                  return (
+                    <li key={payment.id} className="flex items-center gap-4 px-5 py-3.5 sm:px-6">
+                      <span
+                        className={cn(
+                          "flex h-10 w-10 shrink-0 items-center justify-center rounded-full",
+                          incoming ? "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400" : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+                        )}
+                      >
+                        {incoming ? <LuArrowDownLeft className="h-[18px] w-[18px]" /> : <LuArrowUpRight className="h-[18px] w-[18px]" />}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-slate-900 dark:text-white">{describe(payment, t)}</p>
+                        <p className="tabular flex flex-wrap items-center gap-x-2 text-xs text-slate-500 dark:text-slate-400">
+                          {formatDateTime(payment.date)} · #{payment.id}
+                          {!affectsBalance(payment) && payment.status === "completed" && (
+                            <span>· {t("payments_page.paid_via", { provider: PROVIDER_NAMES[payment.provider] || payment.provider })}</span>
+                          )}
+                        </p>
+                      </div>
+                      {payment.status !== "completed" && <StatusBadge status={payment.status} />}
+                      <span
+                        className={cn(
+                          "tabular whitespace-nowrap text-sm font-semibold",
+                          failed ? "text-slate-400 line-through" : incoming ? "text-emerald-600 dark:text-emerald-400" : "text-slate-900 dark:text-white"
+                        )}
+                      >
+                        {incoming ? "+" : "−"} {formatMoney(payment.amount)}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="flex items-center justify-between border-t border-slate-100 px-5 py-3 text-sm dark:border-slate-800 sm:px-6">
+                <span className="text-slate-500 dark:text-slate-400">{t("payments_page.net_change")}</span>
+                <span className={cn("tabular font-semibold", totalAmount >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-slate-900 dark:text-white")}>
+                  {totalAmount > 0 ? "+" : ""}
+                  {formatMoney(totalAmount)}
+                </span>
+              </div>
+            </>
+          ) : (
+            <EmptyState icon={LuWallet} title={t("No payments found")} text={t("Get started by making your first payment")} />
+          )}
+        </Card>
       </div>
-    </div>
+    </>
   );
 };
 

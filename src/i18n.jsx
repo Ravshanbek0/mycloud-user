@@ -9,7 +9,12 @@ i18n
   .use(LanguageDetector)
   .use(initReactI18next)
   .init({
-    fallbackLng: "ru",
+    // Kalit topilmasa o'zbekcha (asosiy til); "en-US" kabi kodlar "en" ga tushadi.
+    // Barcha kalitlar uchala tilda borligini `npm run i18n:check` tekshiradi.
+    fallbackLng: "uz",
+    supportedLngs: ["uz", "ru", "en"],
+    nonExplicitSupportedLngs: true,
+    load: "languageOnly",
     debug: false,
     resources: {
       uz: { translation: uzTranslation },
@@ -20,8 +25,13 @@ i18n
       escapeValue: false, // React o‘zi xavfsizlikni ta’minlaydi
     },
     detection: {
-      order: ["localStorage", "navigator"],
+      // ?lng=uz — landing kabinetga o'tganda tanlangan tilni shu orqali uzatadi
+      order: ["querystring", "localStorage", "navigator"],
+      lookupQuerystring: "lng",
       caches: ["localStorage"],
+      // Brauzer "en-US"/"ru-RU" beradi: qisqa kodga keltiramiz, aks holda navbar va
+      // backend prefiksi "en-US" ni tanimay, o'zbekcha bayroq bilan inglizcha matn chiqadi.
+      convertDetectedLanguage: (lng) => (lng || "").slice(0, 2).toLowerCase(),
     },
   });
 

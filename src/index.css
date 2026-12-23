@@ -1,29 +1,84 @@
-@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@100;200;300;400;500;600;700;800&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap');
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
-	html {
-		font-family: 'DM Sans', sans-serif !important;
-		font-feature-settings: 'kern' !important;
-		-webkit-font-smoothing: antialiased;
-		letter-spacing: -0.5px;
-	}
+  :root {
+    color-scheme: light;
+  }
+  .dark {
+    color-scheme: dark;
+  }
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    @apply bg-slate-50 font-sans text-[15px] text-slate-700 dark:bg-slate-950 dark:text-slate-300;
+    font-feature-settings: "cv11", "ss01";
+  }
+  h1, h2, h3, h4 {
+    @apply text-slate-900 dark:text-white;
+    letter-spacing: -0.015em;
+  }
+  ::selection {
+    @apply bg-brand-500/20;
+  }
+  /* Raqamlar (summa, sana) ustunlarda tekis turishi uchun */
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+  input[type="number"]::-webkit-outer-spin-button,
+  input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  input[type="number"] {
+    -moz-appearance: textfield;
+  }
 }
 
-input.defaultCheckbox::before {
-	content: url(../src/assets/svg/checked.svg); 
-	color: white;
-	opacity: 0; 
-	height: 16px; 
-	width: 16px;
-	position: absolute; 
-	left: 50%;
-	transform: translate(-50%, 0px);
-} 
+@layer components {
+  /* Forma elementlari — barcha sahifalarda bir xil ko'rinish */
+  .form-label {
+    @apply mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300;
+  }
+  .form-input {
+    @apply block w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition
+      placeholder:text-slate-400
+      focus:border-brand-500 focus:shadow-focus
+      disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500
+      dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:placeholder:text-slate-500 dark:disabled:bg-slate-800/60;
+  }
+  .form-input-error {
+    @apply border-red-400 focus:border-red-500 dark:border-red-500/70;
+    box-shadow: none;
+  }
+  .form-hint {
+    @apply mt-1.5 text-xs text-slate-500 dark:text-slate-400;
+  }
+  .form-error {
+    @apply mt-1.5 text-xs font-medium text-red-600 dark:text-red-400;
+  }
+  .card {
+    @apply rounded-2xl border border-slate-200/80 bg-white shadow-card dark:border-slate-800 dark:bg-slate-900;
+  }
+  .link {
+    @apply font-medium text-brand-600 hover:text-brand-700 hover:underline dark:text-brand-400 dark:hover:text-brand-300;
+  }
+}
 
-input:checked.defaultCheckbox::before { 
-	opacity: 1;
+/* react-toastify — dizayn tizimiga moslash */
+.Toastify__toast {
+  @apply rounded-xl font-sans text-sm shadow-pop;
+}
+.Toastify__toast-theme--light {
+  @apply border border-slate-200 text-slate-800;
+}
+
+/* Ingichka scrollbar (sidebar va jadvallar uchun) */
+.scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(148 163 184 / 0.4) transparent;
 }

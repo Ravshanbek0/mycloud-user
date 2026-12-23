@@ -1,267 +1,198 @@
-import React, { useEffect, useState } from "react";
-import axios from "axios";
-import { FiShoppingCart, FiChevronDown, FiChevronUp } from "react-icons/fi";
-import { useNavigate } from "react-router-dom";
+import React, { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { useTranslation } from "react-i18next";
+import { toast } from "react-toastify";
+import { LuChevronDown, LuPackage, LuPlus, LuXCircle } from "react-icons/lu";
+import { Badge, Button, Card, cn, EmptyState, Modal, PageHeader, Skeleton, StatusBadge } from "components/ui";
+import { serviceIcon } from "views/admin/services";
+import { formatDateTime, formatMoney, getErrorMessage, listFrom, orderApi } from "service/api";
 
-const API_BASE = process.env.REACT_APP_API_URL;
-
-const OrdersPage = () => {
-  const [orders, setOrders] = useState([]);
-  const [expandedOrder, setExpandedOrder] = useState(null);
-  const [orderDetails, setOrderDetails] = useState({});
-  const [serviceDetails, setServiceDetails] = useState({});
-  const token = localStorage.getItem("access_token");
-  const navigate = useNavigate()
-
-
-
-  // Buyurtmalar ro‘yxatini olish
-  useEffect(() => {
-    const fetchOrders = async () => {
-      try {
-        const res = await axios.get(`${API_BASE}orders/auth-user-orders/list/`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        setOrders(res.data.results || []);
-      } catch (err) {
-        console.error("Orders fetch error:", err);
-      }
-    };
-    fetchOrders();
-  }, [token]);
-
-  // Cancel qilish
-  const cancelOrder = async (serviceId) => {
-    try {
-      await axios.post(
-        `${API_BASE}order-services/auth-user-order-service/${serviceId}/cancel/`,
-        {},
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-      alert("Buyurtma bekor qilindi ✅");
-
-      // Statusni yangilash
-      setServiceDetails((prev) => ({
-        ...prev,
-        [serviceId]: {
-          ...prev[serviceId],
-          status: "canceled",
-        },
-      }));
-    } catch (err) {
-      console.error("Cancel qilishda xatolik:", err);
-      alert("Bekor qilishda muammo ❌");
-    }
-  };
-
-  // Order ichidagi itemlarni olish
-  const toggleExpand = async (orderId) => {
-    if (expandedOrder === orderId) {
-      setExpandedOrder(null);
-      return;
-    }
-
-    if (!orderDetails[orderId]) {
-      try {
-        const res = await axios.get(
-          `${API_BASE}orders/auth-user-order/with-order-services/${orderId}`,
-          { headers: { Authorization: `Bearer ${token}` } }
-        );
-        setOrderDetails((prev) => ({
-          ...prev,
-          [orderId]: res.data,
-        }));
-
-        // order_services ichidagi har bir id bo‘yicha detallarni olish
-        res.data.order_services.forEach(async (service) => {
-          try {
-            const detailRes = await axios.get(
-              `${API_BASE}order-services/auth-user-order-service/${service.id}`,
-              { headers: { Authorization: `Bearer ${token}` } }
-            );
-            setServiceDetails((prev) => ({
-              ...prev,
-              [service.id]: detailRes.data,
-            }));
-          } catch (err) {
-            console.error("Service detail fetch error:", err);
-          }
-        });
-      } catch (err) {
-        console.error("Order detail fetch error:", err);
-      }
-    }
-
-    setExpandedOrder(orderId);
-  };
-  // Narxlarni formatlash helper
-  const formatPrice = (amount) => {
-    if (!amount) return "0 so‘m";
-    return amount.toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so‘m";
-  };
-
-
-
+const OrderDetails = ({ details, onCancel, cancellingId }) => {
+  const { t } = useTranslation();
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 py-8 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-7xl mx-auto">
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-white">
-            Mening Buyurtmalarim
-          </h1>
-          <p className="text-gray-600 dark:text-gray-300 mt-2">
-            Barcha qilgan buyurtmalaringizni ko‘ring va ichini tekshiring
-          </p>
-        </div>
-
-        <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm overflow-hidden">
-          <div className="p-6 border-b border-gray-200 dark:border-gray-700">
-            <div className="flex justify-between items-center">
-              <h2 className="text-lg font-medium text-gray-900 dark:text-white">
-                Buyurtmalar Ro‘yxati
-              </h2>
-              <button
-                onClick={() => navigate(`/admin/order-services`)}
-                className="px-4 py-2 text-sm font-semibold text-white bg-blue-600 rounded-lg shadow-md transition"
-              >
-                Barcha servislar
-              </button>
-            </div>
-          </div>
-
-
-          {orders.length === 0 ? (
-            <div className="p-12 text-center">
-              <FiShoppingCart className="mx-auto h-12 w-12 text-gray-400 dark:text-gray-500" />
-              <h3 className="mt-4 text-lg font-medium text-gray-900 dark:text-white">
-                Buyurtmalar topilmadi
-              </h3>
-              <p className="mt-1 text-gray-500 dark:text-gray-400">
-                Siz hali hech qanday buyurtma qilmagansiz.
-              </p>
-            </div>
-          ) : (
-            <div className="divide-y divide-gray-200 dark:divide-gray-700">
-              {orders.map((order) => (
-                <div key={order.id} className="p-6">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className="text-lg font-medium text-gray-900 dark:text-white">
-                        Buyurtma #{order.id}
-                      </h3>
-                      <p className="text-sm text-gray-500 dark:text-gray-400">
-                        Sana: {new Date(order.order_date).toLocaleString()}
-                      </p>
-                      <p className="text-sm text-gray-700 dark:text-gray-300 font-semibold">
-                        Jami: {formatPrice(order.total_cost)}
-                      </p>
-                    </div>
-
-                    <button
-                      onClick={() => toggleExpand(order.id)}
-                      className="text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
-                    >
-                      {expandedOrder === order.id ? (
-                        <FiChevronUp className="h-5 w-5" />
-                      ) : (
-                        <FiChevronDown className="h-5 w-5" />
-                      )}
-                    </button>
-                  </div>
-
-                  {expandedOrder === order.id && orderDetails[order.id] && (
-                    <div className="mt-4 pl-4">
-                      <div className="bg-gray-50 dark:bg-gray-700 rounded-lg p-4">
-                        <h4 className="font-medium text-gray-900 dark:text-white mb-2">
-                          Buyurtma tafsilotlari:
-                        </h4>
-
-                        <p className="text-sm text-gray-700 dark:text-gray-300">
-                          To‘lov usuli:{" "}
-                          <span className="font-semibold text-[#000]">
-                            {orderDetails[order.id].payment_method}
-                          </span>
-                        </p>
-                        {/* <p className="text-sm text-gray-600 dark:text-gray-300">
-                          Izoh:{" "}
-                          <span className="font-medium">
-                            {orderDetails[order.id].notes}
-                          </span>
-                        </p>
-                        <p className="text-sm text-gray-600 dark:text-gray-300 mb-4">
-                          Sabab:{" "}
-                          <span className="font-medium">
-                            {orderDetails[order.id].reason}
-                          </span>
-                        </p> */}
-
-                        <ul className="divide-y divide-gray-200 dark:divide-gray-600">
-                          {orderDetails[order.id].order_services.map((service) => (
-                            <li key={service.id} className="py-3">
-                              <div className="flex justify-between items-center">
-                                <div>
-                                  <p className="text-gray-800 dark:text-gray-200 font-medium">
-                                    {service.plan.tariff_name} | {parseFloat(service.plan.period_months)} oy
-                                  </p>
-                                  <p className="text-sm text-gray-700 dark:text-gray-400">
-                                    Narx: {formatPrice(service.plan.discounted_monthly_price)}
-                                  </p>
-                                  <p className="text-sm text-gray-700 dark:text-gray-400">
-                                    Chegirma: {service.plan.discount}%
-                                  </p>
-                                </div>
-
-                                {/* Status va Cancel tugma */}
-                                <div className="flex items-center space-x-3">
-                                  <span
-                                    className={`px-3 py-1 rounded-full text-xs font-medium ${service.status === "pending"
-                                      ? "bg-yellow-100 text-yellow-800"
-                                      : service.status === "completed"
-                                        ? "bg-green-100 text-green-800"
-                                        : service.status === "canceled"
-                                          ? "bg-red-100 text-red-800"
-                                          : "bg-gray-100 text-gray-800"
-                                      }`}
-                                  >
-                                    {service.status}
-                                  </span>
-                                  {service.status !== "canceled" && (
-                                    <button
-                                      onClick={() => {
-                                        if (window.confirm("Rostdan ham davom ettirasizmi?")) {
-                                          cancelOrder(service.id)
-                                        }
-                                      }}
-                                      className="px-4 py-1 text-sm rounded-lg bg-red-600 text-white hover:bg-red-700"
-                                    >
-                                      Cancel
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
-                            </li>
-                          ))}
-                        </ul>
-
-                        <div className="flex justify-between items-center mt-4 pt-2 border-t border-gray-200 dark:border-gray-600">
-                          <span className="font-medium text-gray-900 dark:text-white">
-                            Jami:
-                          </span>
-                          <span className="text-lg font-bold text-gray-900 dark:text-white">
-                            {formatPrice(orderDetails[order.id].total_cost)}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+    <div className="animate-fade-in border-t border-slate-100 bg-slate-50/60 px-5 py-4 dark:border-slate-800 dark:bg-slate-800/20 sm:px-6">
+      <ul className="divide-y divide-slate-200/70 dark:divide-slate-800">
+        {details.order_services.map((service) => {
+          const Icon = serviceIcon(service.service_type);
+          return (
+            <li key={service.id} className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-slate-500 ring-1 ring-slate-200 dark:bg-slate-900 dark:text-slate-400 dark:ring-slate-700">
+                <Icon className="h-4 w-4" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <Link to={`/admin/order-services/${service.id}`} className="font-medium text-slate-900 hover:text-brand-600 dark:text-white dark:hover:text-brand-300">
+                  {service.plan.tariff_name}
+                </Link>
+                <p className="tabular text-xs text-slate-500 dark:text-slate-400">
+                  {t("duration_period", { count: Number(service.plan.period_months) || 1 })} · {formatMoney(service.price_per_month)} / {t("per_month")}
+                  {Number(service.plan.discount) > 0 && <> · −{service.plan.discount}%</>}
+                </p>
+              </div>
+              <div className="flex items-center gap-3">
+                <StatusBadge status={service.status} />
+                {service.status === "pending" && (
+                  <Button size="xs" variant="ghost" icon={LuXCircle} loading={cancellingId === service.id} onClick={() => onCancel(service)} className="text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-500/10">
+                    {t("orders.cancel")}
+                  </Button>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="mt-3 flex flex-wrap justify-between gap-2 border-t border-slate-200/70 pt-3 text-sm dark:border-slate-800">
+        <span className="text-slate-500 dark:text-slate-400">
+          {t("payment_method")}: <span className="font-medium text-slate-700 dark:text-slate-200">{t(`pay_method.${details.payment_method}`, details.payment_method)}</span>
+        </span>
+        <span className="text-slate-500 dark:text-slate-400">
+          {t("orders.total")}: <span className="tabular font-semibold text-slate-900 dark:text-white">{formatMoney(details.total_cost)}</span>
+        </span>
       </div>
     </div>
+  );
+};
+
+const OrdersPage = () => {
+  const { t } = useTranslation();
+  const [orders, setOrders] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [expanded, setExpanded] = useState(null);
+  const [details, setDetails] = useState({});
+  const [loadingId, setLoadingId] = useState(null);
+  const [cancel, setCancel] = useState(null); // { orderId, service }
+  const [cancellingId, setCancellingId] = useState(null);
+
+  const loadOrders = useCallback(async () => {
+    try {
+      const { data } = await orderApi.list({ limit: 100 });
+      setOrders(listFrom(data));
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadOrders();
+  }, [loadOrders]);
+
+  const loadDetails = async (orderId) => {
+    const { data } = await orderApi.withServices(orderId);
+    setDetails((prev) => ({ ...prev, [orderId]: data }));
+  };
+
+  const toggle = async (orderId) => {
+    if (expanded === orderId) return setExpanded(null);
+    if (!details[orderId]) {
+      setLoadingId(orderId);
+      try {
+        await loadDetails(orderId);
+      } catch (err) {
+        toast.error(getErrorMessage(err));
+        return;
+      } finally {
+        setLoadingId(null);
+      }
+    }
+    setExpanded(orderId);
+  };
+
+  // Faqat to'lanmagan (pending) xizmatni bekor qilish mumkin — backend qoidasi bilan bir xil
+  const confirmCancel = async () => {
+    const { orderId, service } = cancel;
+    setCancel(null);
+    setCancellingId(service.id);
+    try {
+      await orderApi.cancelService(service.id);
+      toast.success(t("orders.cancelled"));
+      await Promise.all([loadDetails(orderId), loadOrders()]);
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    } finally {
+      setCancellingId(null);
+    }
+  };
+
+  return (
+    <>
+      <PageHeader
+        title={t("orders.title")}
+        description={t("orders.subtitle")}
+        actions={
+          <>
+            <Button to="/admin/services" variant="secondary">{t("orders.all_services")}</Button>
+            <Button to="/admin/order" icon={LuPlus}>{t("nav.cta_button")}</Button>
+          </>
+        }
+      />
+
+      <Card>
+        {loading ? (
+          <div className="space-y-3 p-6">
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="h-14" />
+            ))}
+          </div>
+        ) : orders.length === 0 ? (
+          <EmptyState
+            icon={LuPackage}
+            title={t("orders.empty_title")}
+            text={t("orders.empty_text")}
+            action={<Button to="/admin/order" icon={LuPlus}>{t("nav.cta_button")}</Button>}
+          />
+        ) : (
+          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+            {orders.map((order) => {
+              const open = expanded === order.id && details[order.id];
+              return (
+                <li key={order.id}>
+                  <button
+                    type="button"
+                    onClick={() => toggle(order.id)}
+                    aria-expanded={Boolean(open)}
+                    className="flex w-full items-center gap-4 px-5 py-4 text-left transition hover:bg-slate-50 dark:hover:bg-slate-800/40 sm:px-6"
+                  >
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                      <LuPackage className="h-5 w-5" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-slate-900 dark:text-white">
+                          {t("orders.order")} #{order.user_order_number || order.id}
+                        </span>
+                        {Number(order.discount_amount) > 0 && <Badge tone="green">{order.coupon || t("discount")}</Badge>}
+                      </span>
+                      <span className="tabular block text-xs text-slate-500 dark:text-slate-400">{formatDateTime(order.order_date)}</span>
+                    </span>
+                    <StatusBadge status={order.status} kind="order" />
+                    <span className="tabular hidden w-36 text-right font-semibold text-slate-900 dark:text-white sm:block">{formatMoney(order.total_cost)}</span>
+                    <LuChevronDown className={cn("h-5 w-5 shrink-0 text-slate-400 transition-transform", open && "rotate-180", loadingId === order.id && "animate-pulse")} />
+                  </button>
+                  {open && <OrderDetails details={details[order.id]} cancellingId={cancellingId} onCancel={(service) => setCancel({ orderId: order.id, service })} />}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Card>
+
+      <Modal
+        open={Boolean(cancel)}
+        onClose={() => setCancel(null)}
+        title={t("orders.cancel")}
+        description={t("orders.confirm_cancel")}
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setCancel(null)}>{t("auth.cancel")}</Button>
+            <Button variant="danger" onClick={confirmCancel}>{t("orders.cancel")}</Button>
+          </>
+        }
+      >
+        {cancel && <p className="font-medium text-slate-900 dark:text-white">{cancel.service.plan.tariff_name}</p>}
+      </Modal>
+    </>
   );
 };
 

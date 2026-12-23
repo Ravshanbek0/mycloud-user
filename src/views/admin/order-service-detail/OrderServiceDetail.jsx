@@ -1,327 +1,151 @@
-import React, { useState, useEffect } from 'react';
-import { useParams } from 'react-router-dom';
-import { useTranslation } from 'react-i18next';
-import {
-    CalendarIcon,
-    CurrencyDollarIcon,
-    CogIcon,
-    DocumentTextIcon,
-    ShieldCheckIcon,
-    ClockIcon,
-    InformationCircleIcon
-} from '@heroicons/react/24/outline';
+import React, { useEffect, useState } from "react";
+import { useParams } from "react-router-dom";
+import { useTranslation } from "react-i18next";
+import { LuArrowLeft, LuCalendarCheck, LuCalendarClock, LuLifeBuoy, LuReceipt, LuServerOff, LuWallet } from "react-icons/lu";
+import { Alert, Button, Card, CardBody, CardHeader, DetailRow, EmptyState, PageLoader, StatusBadge } from "components/ui";
+import { serviceIcon } from "views/admin/services";
+import { formatDate, formatMoney, getErrorMessage, orderApi } from "service/api";
+
+const CONFIG_KEYS = ["hosting_config", "vps_config", "vds_config", "colocation_config"];
+
+// Konfiguratsiyadagi texnik kalitlar uchun o'qiladigan nomlar (i18n kaliti yoki texnik nom)
+const CONFIG_LABELS = {
+  domain: { key: "domain" },
+  os_name: { key: "service_detail.os" },
+  vcpu: { text: "vCPU" },
+  vram_gb: { text: "RAM, GB" },
+  vssd_gb: { text: "SSD, GB" },
+};
+const HIDDEN_CONFIG = new Set(["os", "addons"]);
+
+const Metric = ({ icon: Icon, label, value, hint }) => (
+  <div className="flex items-start gap-3">
+    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+      <Icon className="h-[18px] w-[18px]" />
+    </span>
+    <div className="min-w-0">
+      <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{label}</p>
+      <p className="tabular mt-0.5 font-semibold text-slate-900 dark:text-white">{value}</p>
+      {hint && <p className="text-xs text-slate-500 dark:text-slate-400">{hint}</p>}
+    </div>
+  </div>
+);
 
 const OrderServiceDetail = () => {
-    const { t } = useTranslation();
-    const [service, setService] = useState(null);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState(null);
-    const { serviceId } = useParams();
+  const { t } = useTranslation();
+  const { serviceId } = useParams();
+  const [service, setService] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
-    useEffect(() => {
-        const fetchServiceData = async () => {
-            const token = localStorage.getItem("access_token");
-            try {
-                setLoading(true);
-                const response = await fetch(
-                    `https://api-test.mycloud.uz/order-services/auth-user-order-service/${serviceId}`, {
-                    headers: { Authorization: `Bearer ${token}` },
-                }
-                );
+  useEffect(() => {
+    setLoading(true);
+    orderApi
+      .service(serviceId)
+      .then(({ data }) => setService(data))
+      .catch((err) => setError(getErrorMessage(err, t("error_msg"))))
+      .finally(() => setLoading(false));
+  }, [serviceId, t]);
 
-                if (!response.ok) {
-                    throw new Error(t('error_msg'));  // translate error message
-                }
+  if (loading) return <PageLoader />;
 
-                const data = await response.json();
-                setService(data);
-            } catch (err) {
-                setError(err.message);
-            } finally {
-                setLoading(false);
-            }
-        };
-
-        fetchServiceData();
-    }, [serviceId, t]);  // t qo'shildi dependencies ga
-
-    // Format date for display
-    const formatDate = (dateString) => {
-        if (!dateString) return t('not_set');  // "Not set" tarjimasi uchun kalit qo'sh
-        return new Date(dateString).toLocaleDateString('en-US', {
-            year: 'numeric',
-            month: 'long',
-            day: 'numeric'
-        });
-    };
-
-    // Format currency for display
-    const formatCurrency = (amount) => {
-        return new Intl.NumberFormat('en-US', {
-            style: 'decimal'
-        }).format(amount) + " SO'M";
-    };
-
-
-    const getStatusColor = (status) => {
-        switch (status) {
-            case 'active': return 'bg-green-500';
-            case 'pending': return 'bg-amber-500';
-            case 'suspended': return 'bg-red-500';
-            default: return 'bg-gray-500';
-        }
-    };
-
-    const getServiceTypeIcon = () => {
-        if (service.hosting_config) return '🌐';
-        if (service.vps_config) return '🖥️';
-        if (service.vds_config) return '💽';
-        if (service.colocation_config) return '🏢';
-        return '❓';
-    };
-
-    if (loading) {
-        return (
-            <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 flex items-center justify-center">
-                <div className="text-center">
-                    <div className="animate-spin rounded-full h-16 w-16 border-t-2 border-b-2 border-blue-600 mx-auto"></div>
-                    <p className="mt-4 text-gray-600">{t('loading')}</p>
-                </div>
-            </div>
-        );
-    }
-
-    if (error) {
-        return (
-            <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 flex items-center justify-center">
-                <div className="bg-white rounded-xl shadow-lg p-6 max-w-md w-full mx-4">
-                    <div className="flex items-center justify-center w-16 h-16 bg-red-100 rounded-full mx-auto mb-4">
-                        <ShieldCheckIcon className="h-8 w-8 text-red-600" />
-                    </div>
-                    <h3 className="text-lg font-semibold text-gray-900 text-center mb-2">{t('error_title')}</h3>
-                    <p className="text-gray-600 text-center">{error}</p>
-                    <button
-                        onClick={() => window.location.reload()}
-                        className="mt-4 w-full bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700 transition-colors"
-                    >
-                        {t('retry')}
-                    </button>
-                </div>
-            </div>
-        );
-    }
-
-    if (!service) {
-        return (
-            <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 flex items-center justify-center">
-                <div className="bg-white rounded-xl shadow-lg p-6 max-w-md w-full mx-4">
-                    <div className="flex items-center justify-center w-16 h-16 bg-amber-100 rounded-full mx-auto mb-4">
-                        <InformationCircleIcon className="h-8 w-8 text-amber-600" />
-                    </div>
-                    <h3 className="text-lg font-semibold text-gray-900 text-center mb-2">{t('service_not_found_title')}</h3>
-                    <p className="text-gray-600 text-center">{t('error_msg')}</p>
-                </div>
-            </div>
-        );
-    }
-
+  if (error || !service) {
     return (
-        <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100">
-            {/* Header Section */}
-            <div className="bg-white shadow-sm border-b">
-                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-                    <div className="flex flex-col md:flex-row md:items-center md:justify-between">
-                        <div>
-                            <h1 className="text-2xl md:text-3xl font-bold text-gray-900">
-                                {t('service_details')}
-                            </h1>
-                            <div className="flex items-center mt-2 space-x-4">
-                                <span className="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium bg-blue-100 text-blue-800">
-                                    {t('order_number', { number: service.user_order_number })}
-                                </span>
-                                <span className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-medium text-white ${getStatusColor(service.status)}`}>
-                                    {t(`status.${service.status}`)}
-                                </span>
-                            </div>
-                        </div>
-                        <div className="mt-4 md:mt-0">
-                            <button className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors font-medium">
-                                {t('manage_service')}
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            {/* Main Content */}
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-                    {/* Service Overview Card */}
-                    <div className="lg:col-span-2">
-                        <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-                            <div className="bg-gradient-to-r from-blue-600 to-purple-600 px-6 py-4">
-                                <div className="flex items-center">
-                                    <span className="text-2xl mr-3">{getServiceTypeIcon()}</span>
-                                    <div>
-                                        <h2 className="text-xl font-semibold text-white">{t('overview_title')}</h2>
-                                        <p className="text-blue-100 text-sm mt-1">
-                                            {service.hosting_config ? t('overview_type.hosting') :
-                                                service.vps_config ? t('overview_type.vps') :
-                                                    service.vds_config ? t('overview_type.vds') :
-                                                        service.colocation_config ? t('overview_type.colocation') : t('overview_type.unknown')}
-                                        </p>
-                                    </div>
-                                </div>
-                            </div>
-                            <div className="p-6">
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                    <div className="space-y-6">
-                                        <div className="flex items-start">
-                                            <div className="flex-shrink-0">
-                                                <div className="flex items-center justify-center h-10 w-10 rounded-md bg-blue-100 text-blue-600">
-                                                    <CogIcon className="h-6 w-6" />
-                                                </div>
-                                            </div>
-                                            <div className="ml-4">
-                                                <h3 className="text-sm font-medium text-gray-500">{t('service_id')}</h3>
-                                                <p className="text-lg font-semibold text-gray-900">{service.id}</p>
-                                            </div>
-                                        </div>
-
-                                        <div className="flex items-start">
-                                            <div className="flex-shrink-0">
-                                                <div className="flex items-center justify-center h-10 w-10 rounded-md bg-green-100 text-green-600">
-                                                    <CurrencyDollarIcon className="h-6 w-6" />
-                                                </div>
-                                            </div>
-                                            <div className="ml-4">
-                                                <h3 className="text-sm font-medium text-gray-500">{t('total_cost')}</h3>
-                                                <p className="text-lg font-semibold text-gray-900">{formatCurrency(parseFloat(service.total_cost))}</p>
-                                            </div>
-                                        </div>
-
-                                        {service.hosting_config && (
-                                            <div className="flex items-start">
-                                                <div className="flex-shrink-0">
-                                                    <div className="flex items-center justify-center h-10 w-10 rounded-md bg-purple-100 text-purple-600">
-                                                        <span className="text-lg font-bold">.com</span>
-                                                    </div>
-                                                </div>
-                                                <div className="ml-4">
-                                                    <h3 className="text-sm font-medium text-gray-500">{t('domain')}</h3>
-                                                    <p className="text-lg font-semibold text-gray-900">{service.hosting_config.domain}</p>
-                                                </div>
-                                            </div>
-                                        )}
-                                    </div>
-
-                                    <div className="space-y-6">
-                                        <div className="flex items-start">
-                                            <div className="flex-shrink-0">
-                                                <div className="flex items-center justify-center h-10 w-10 rounded-md bg-amber-100 text-amber-600">
-                                                    <DocumentTextIcon className="h-6 w-6" />
-                                                </div>
-                                            </div>
-                                            <div className="ml-4">
-                                                <h3 className="text-sm font-medium text-gray-500">{t('invoice_option')}</h3>
-                                                <p className="text-lg font-semibold text-gray-900 capitalize">{service.invoice_option}</p>
-                                            </div>
-                                        </div>
-
-                                        <div className="flex items-start">
-                                            <div className="flex-shrink-0">
-                                                <div className="flex items-center justify-center h-10 w-10 rounded-md bg-indigo-100 text-indigo-600">
-                                                    <CalendarIcon className="h-6 w-6" />
-                                                </div>
-                                            </div>
-                                            <div className="ml-4">
-                                                <h3 className="text-sm font-medium text-gray-500">{t('activation_date')}</h3>
-                                                <p className="text-lg font-semibold text-gray-900">{formatDate(service.activation_date)}</p>
-                                            </div>
-                                        </div>
-
-                                        <div className="flex items-start">
-                                            <div className="flex-shrink-0">
-                                                <div className="flex items-center justify-center h-10 w-10 rounded-md bg-red-100 text-red-600">
-                                                    <ClockIcon className="h-6 w-6" />
-                                                </div>
-                                            </div>
-                                            <div className="ml-4">
-                                                <h3 className="text-sm font-medium text-gray-500">{t('renewal_date')}</h3>
-                                                <p className="text-lg font-semibold text-gray-900">{formatDate(service.renewal_date)}</p>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Additional Details Card */}
-                        <div className="bg-white rounded-xl shadow-sm border border-gray-200 mt-6 p-6">
-                            <h3 className="text-lg font-semibold text-gray-900 mb-4">{t('additional_info')}</h3>
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                <div>
-                                    <label className="text-sm font-medium text-gray-500">{t('order_reference')}</label>
-                                    <p className="text-gray-900 font-medium">#{service.order}</p>
-                                </div>
-                                <div>
-                                    <label className="text-sm font-medium text-gray-500">{t('plan_id')}</label>
-                                    <p className="text-gray-900 font-medium">{service.plan}</p>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Action Panel */}
-                    <div className="lg:col-span-1">
-                        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 sticky top-6">
-                            <h3 className="text-lg font-semibold text-gray-900 mb-4">{t('actions.title')}</h3>
-                            <div className="space-y-3">
-                                <button className="w-full flex items-center justify-center px-4 py-3 border border-transparent text-sm font-medium rounded-lg text-white bg-blue-600 hover:bg-blue-700 transition-colors">
-                                    <CogIcon className="h-5 w-5 mr-2" />
-                                    {t('actions.manage')}
-                                </button>
-                                <button className="w-full flex items-center justify-center px-4 py-3 border border-gray-300 text-sm font-medium rounded-lg text-gray-700 bg-white hover:bg-gray-50 transition-colors">
-                                    <DocumentTextIcon className="h-5 w-5 mr-2" />
-                                    {t('actions.invoice')}
-                                </button>
-                                <button className="w-full flex items-center justify-center px-4 py-3 border border-gray-300 text-sm font-medium rounded-lg text-gray-700 bg-white hover:bg-gray-50 transition-colors">
-                                    <ShieldCheckIcon className="h-5 w-5 mr-2" />
-                                    {t('actions.support')}
-                                </button>
-                            </div>
-
-                            {/* Status Overview */}
-                            <div className="mt-8 pt-6 border-t border-gray-200">
-                                <h3 className="text-lg font-semibold text-gray-900 mb-3">{t('status_panel.title')}</h3>
-                                <div className="space-y-3">
-                                    <div className="flex justify-between">
-                                        <span className="text-sm text-gray-500">{t('status_panel.current_status')}</span>
-                                        <span className={`text-sm font-medium px-2 py-1 rounded ${getStatusColor(service.status)} text-white`}>
-                                            {t(`status.${service.status}`)}
-                                        </span>
-                                    </div>
-                                    <div className="flex justify-between">
-                                        <span className="text-sm text-gray-500">{t('status_panel.service_type')}</span>
-                                        <span className="text-sm font-medium text-gray-900">
-                                            {service.hosting_config ? t('overview_type.hosting') :
-                                                service.vps_config ? t('overview_type.vps') :
-                                                    service.vds_config ? t('overview_type.vds') :
-                                                        service.colocation_config ? t('overview_type.colocation') : t('overview_type.unknown')}
-                                        </span>
-                                    </div>
-                                    <div className="flex justify-between">
-                                        <span className="text-sm text-gray-500">{t('status_panel.billing_cycle')}</span>
-                                        <span className="text-sm font-medium text-gray-900">{t('monthly')}</span>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
+      <Card>
+        <EmptyState
+          icon={LuServerOff}
+          title={t("service_not_found_title")}
+          text={error || t("error_msg")}
+          action={<Button to="/admin/services" variant="secondary" icon={LuArrowLeft}>{t("service_detail.back")}</Button>}
+        />
+      </Card>
     );
+  }
+
+  const Icon = serviceIcon(service.service_type);
+  const typeKey = CONFIG_KEYS.find((k) => service[k]);
+  const config = (typeKey && service[typeKey]) || {};
+  const configRows = Object.entries(config).filter(([k, v]) => !HIDDEN_CONFIG.has(k) && v !== null && v !== "" && typeof v !== "object");
+  const plan = service.plan_detail || {};
+  const typeLabel = t(`overview_type.${service.service_type || "unknown"}`);
+  const labelFor = (key) => (CONFIG_LABELS[key]?.key ? t(CONFIG_LABELS[key].key) : CONFIG_LABELS[key]?.text || key);
+
+  return (
+    <>
+      <Button to="/admin/services" variant="ghost" size="sm" icon={LuArrowLeft} className="-ml-2 mb-4">
+        {t("service_detail.back")}
+      </Button>
+
+      <Card className="mb-6 overflow-hidden">
+        <div className="relative bg-gradient-to-br from-logo via-brand-900 to-brand-700 px-6 py-6 text-white sm:px-8">
+          <div className="absolute inset-0 opacity-[0.12] [background-image:radial-gradient(rgba(255,255,255,0.7)_1px,transparent_1px)] [background-size:18px_18px]" />
+          <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-4">
+              <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/15 ring-1 ring-inset ring-white/20">
+                <Icon className="h-7 w-7" />
+              </span>
+              <div>
+                <p className="text-sm text-white/70">{typeLabel}</p>
+                <h1 className="text-2xl font-semibold !text-white">{plan.tariff_name || t("service_details")}</h1>
+                <p className="tabular mt-0.5 text-sm text-white/70">{t("order_number", { number: service.user_order_number })}</p>
+              </div>
+            </div>
+            <StatusBadge status={service.status} />
+          </div>
+        </div>
+        <div className="grid gap-6 px-6 py-5 sm:grid-cols-2 sm:px-8 lg:grid-cols-4">
+          <Metric icon={LuWallet} label={t("services_page.monthly")} value={formatMoney(service.price_per_month)} hint={t("duration_period", { count: plan.period_months || 1 })} />
+          <Metric icon={LuReceipt} label={t("total_cost")} value={formatMoney(service.total_cost)} />
+          <Metric icon={LuCalendarCheck} label={t("activation_date")} value={service.activation_date ? formatDate(service.activation_date) : t("not_set")} />
+          <Metric icon={LuCalendarClock} label={t("renewal_date")} value={service.renewal_date ? formatDate(service.renewal_date) : t("not_set")} />
+        </div>
+      </Card>
+
+      {service.status === "pending" && (
+        <Alert
+          tone="warning"
+          className="mb-6"
+          title={t("service_detail.pending_title")}
+          action={<Button to="/admin/invoices" size="sm" variant="secondary" className="shrink-0">{t("pay_now")}</Button>}
+        >
+          {t("service_detail.pending_text")}
+        </Alert>
+      )}
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        <Card className="lg:col-span-2">
+          <CardHeader title={t("service_detail.configuration")} description={typeLabel} />
+          <CardBody className="py-2">
+            <dl className="divide-y divide-slate-100 dark:divide-slate-800">
+              {configRows.map(([key, value]) => (
+                <DetailRow key={key} label={labelFor(key)}>
+                  {String(value)}
+                </DetailRow>
+              ))}
+              <DetailRow label={t("service_id")}>#{service.id}</DetailRow>
+              <DetailRow label={t("order_reference")}>#{service.user_order_number}</DetailRow>
+              <DetailRow label={t("invoice_option")}>{t(`service_detail.invoice_${service.invoice_option || "manual"}`)}</DetailRow>
+              <DetailRow label={t("status_panel.billing_cycle")}>{t("duration_period", { count: plan.period_months || 1 })}</DetailRow>
+              {Number(plan.discount) > 0 && <DetailRow label={t("discount")}>{plan.discount}%</DetailRow>}
+            </dl>
+          </CardBody>
+        </Card>
+
+        <Card className="h-fit">
+          <CardHeader title={t("actions.title")} />
+          <CardBody className="space-y-2.5">
+            <Button to="/admin/invoices" variant="secondary" block icon={LuReceipt}>
+              {t("actions.invoice")}
+            </Button>
+            <Button to="/admin/support/help" variant="secondary" block icon={LuLifeBuoy}>
+              {t("actions.support")}
+            </Button>
+            <p className="pt-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{t("service_detail.cancel_hint")}</p>
+          </CardBody>
+        </Card>
+      </div>
+    </>
+  );
 };
 
 export default OrderServiceDetail;

@@ -1,967 +1,596 @@
-import { useState, useEffect, useCallback } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import axios from "axios";
-import { toast, ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
-import { EyeIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
+import { toast } from "react-toastify";
+import { useTranslation } from "react-i18next";
+import {
+  LuArrowLeft,
+  LuArrowRight,
+  LuBuilding2,
+  LuCheck,
+  LuEye,
+  LuEyeOff,
+  LuFlaskConical,
+  LuLock,
+  LuMail,
+  LuUser,
+} from "react-icons/lu";
+import AuthShell from "layouts/auth/AuthShell";
+import { Button, Checkbox, ChoiceCard, cn, Field, Input, Modal, Select } from "components/ui";
+import { authApi, geoApi, getErrorMessage, listFrom } from "service/api";
 
-const api = axios.create({
-  baseURL: process.env.REACT_APP_API_URL,
-  headers: {
-    Accept: "application/json",
-    "Content-Type": "application/json",
-  },
-});
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-api.interceptors.request.use(
-  (config) => {
-    const token = localStorage.getItem("access_token");
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
-    return config;
-  },
-  (error) => Promise.reject(error)
-);
+// Portfolio demo akkaunti (landingda ochiq ko'rsatiladi). Bo'sh bo'lsa — demo bloki yashirin.
+const DEMO = { email: process.env.REACT_APP_DEMO_EMAIL || "", password: process.env.REACT_APP_DEMO_PASSWORD || "" };
+const DEMO_ENABLED = Boolean(DEMO.email && DEMO.password);
+// Landing "Demo kabinetga kirish" tugmasi ?demo=1 bilan keladi: parol URL'da emas, shu yerdagi sozlamadan olinadi
+const CAME_FOR_DEMO = DEMO_ENABLED && new URLSearchParams(window.location.search).get("demo") === "1";
 
-const InputField = ({
-  extra,
-  label,
-  placeholder,
-  id,
-  type,
-  value,
-  onChange,
-  name,
-  maxLength,
-  showPassword,
-  toggleShowPassword,
-}) => (
-  <div className={`relative ${extra}`}>
-    <label
-      htmlFor={id}
-      className="block text-sm font-medium text-gray-700 dark:text-gray-200"
-    >
-      {label}
-    </label>
+const EMPTY_FORM = {
+  email: "",
+  password: "",
+  repeatPassword: "",
+  userType: "I",
+  firstName: "",
+  lastName: "",
+  surname: "",
+  birthdate: "",
+  jshshir: "",
+  passportSeria: "",
+  passportNumber: "",
+  givenBy: "",
+  passportExpireDate: "",
+  country: "",
+  cityRegion: "",
+  district: "",
+  address1: "",
+  phone1: "",
+  zipCode: "",
+  companyName: "",
+  bankName: "",
+  accountNumber: "",
+  inn: "",
+  mfo: "",
+  oked: "",
+  keepLoggedIn: false,
+};
+
+// Faqat raqam qabul qiladigan maydonlar (telefon, JShShIR, INN ...)
+const DIGIT_FIELDS = new Set(["phone1", "jshshir", "passportNumber", "accountNumber", "inn", "mfo", "oked", "zipCode"]);
+
+const PasswordInput = ({ invalid, ...props }) => {
+  const { t } = useTranslation();
+  const [visible, setVisible] = useState(false);
+  return (
     <div className="relative">
-      <input
-        type={type}
-        id={id}
-        name={name}
-        placeholder={placeholder}
-        value={value || ""}
-        onChange={onChange}
-        maxLength={maxLength}
-        className="mt-1 block w-full rounded-lg border border-gray-300 bg-white p-3 shadow-sm focus:border-blue-500 focus:ring focus:ring-blue-500 focus:ring-opacity-50 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
-      />
-      {(name === "password" || name === "repeatPassword" || name === "currentPassword" || name === "newPassword") && (
-        <button
-          type="button"
-          onClick={toggleShowPassword}
-          className="absolute inset-y-0 right-0 flex items-center pr-3"
-        >
-          {showPassword ? (
-            <EyeSlashIcon className="h-5 w-5 text-gray-400" />
-          ) : (
-            <EyeIcon className="h-5 w-5 text-gray-400" />
-          )}
-        </button>
-      )}
+      <LuLock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+      <input {...props} type={visible ? "text" : "password"} className={cn("form-input pl-10 pr-11", invalid && "form-input-error")} />
+      <button
+        type="button"
+        onClick={() => setVisible((v) => !v)}
+        className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+        aria-label={visible ? t("auth.hide_password") : t("auth.show_password")}
+      >
+        {visible ? <LuEyeOff className="h-4 w-4" /> : <LuEye className="h-4 w-4" />}
+      </button>
     </div>
-  </div>
-);
+  );
+};
 
-const Checkbox = ({ checked, onChange, name }) => (
-  <input
-    type="checkbox"
-    name={name}
-    checked={checked}
-    onChange={onChange}
-    className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-  />
-);
-
-const SelectField = ({ label, value, onChange, options, placeholder, name }) => (
-  <div className="mb-4">
-    <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">
-      {label}
-    </label>
-    <select
-      name={name}
-      value={value || ""}
-      onChange={onChange}
-      className="mt-1 block w-full rounded-lg border border-gray-300 bg-white p-3 shadow-sm focus:border-blue-500 focus:ring focus:ring-blue-500 focus:ring-opacity-50 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
-    >
-      <option value="">{placeholder}</option>
-      {options.map((option) => (
-        <option key={option.id} value={option.id}>
-          {option.name}
-        </option>
-      ))}
-    </select>
-  </div>
+/** Ro'yxatdan o'tish bosqichlari ko'rsatkichi. */
+const Stepper = ({ steps, current }) => (
+  <ol className="mb-8 flex items-center gap-2">
+    {steps.map((label, index) => {
+      const done = index < current;
+      const active = index === current;
+      return (
+        <li key={label} className="flex flex-1 items-center gap-2">
+          <span
+            className={cn(
+              "flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold transition",
+              done && "bg-brand-600 text-white",
+              active && "bg-brand-50 text-brand-700 ring-2 ring-brand-600 dark:bg-brand-500/10 dark:text-brand-300",
+              !done && !active && "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+            )}
+          >
+            {done ? <LuCheck className="h-3.5 w-3.5" /> : index + 1}
+          </span>
+          <span className={cn("hidden text-sm font-medium sm:block", active ? "text-slate-900 dark:text-white" : "text-slate-500 dark:text-slate-400")}>{label}</span>
+          {index < steps.length - 1 && <span className={cn("h-px flex-1", done ? "bg-brand-600" : "bg-slate-200 dark:bg-slate-800")} />}
+        </li>
+      );
+    })}
+  </ol>
 );
 
 export default function SignIn() {
-  const [isLogin, setIsLogin] = useState(true);
-  const [showForgotPasswordModal, setShowForgotPasswordModal] = useState(false);
-  const [showPassword, setShowPassword] = useState({
-    password: false,
-    repeatPassword: false,
-    currentPassword: false,
-    newPassword: false,
-  });
-  const [formData, setFormData] = useState({
-    email: "",
-    password: "",
-    repeatPassword: "",
-    currentPassword: "",
-    newPassword: "",
-    userType: "I",
-    firstName: "",
-    lastName: "",
-    surname: "",
-    birthdate: "",
-    jshshir: "",
-    passportSeria: "",
-    passportNumber: 1234567,
-    givenBy: "",
-    passportExpireDate: "",
-    country: "",
-    cityRegion: "",
-    district: "",
-    address1: "",
-    phone1: "",
-    zipCode: "",
-    companyName: "",
-    bankName: "",
-    accountNumber: "",
-    inn: "",
-    mfo: "",
-    oked: "",
-    keepLoggedIn: false,
-  });
-  const [countries, setCountries] = useState([]);
-  const [cities, setCities] = useState([]);
-  const [districts, setDistricts] = useState([]);
+  const { t } = useTranslation();
   const navigate = useNavigate();
+  // Landingdagi "Ro'yxatdan o'tish" tugmasi ?mode=register bilan keladi
+  const [mode, setMode] = useState(() =>
+    !CAME_FOR_DEMO && new URLSearchParams(window.location.search).get("mode") === "register" ? "register" : "login"
+  ); // login | register
+  const [step, setStep] = useState(0);
+  const [form, setForm] = useState(() =>
+    CAME_FOR_DEMO ? { ...EMPTY_FORM, email: DEMO.email, password: DEMO.password } : EMPTY_FORM
+  );
+  const [demoLoading, setDemoLoading] = useState(false);
+  const [errors, setErrors] = useState({});
+  const [submitting, setSubmitting] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetEmail, setResetEmail] = useState("");
+  const [resetError, setResetError] = useState("");
+  const [resetSending, setResetSending] = useState(false);
+  const [countries, setCountries] = useState([]);
+  const [regions, setRegions] = useState([]);
+  const [districts, setDistricts] = useState([]);
 
-  const toggleShowPassword = (field) => {
-    setShowPassword((prev) => ({
-      ...prev,
-      [field]: !prev[field],
-    }));
-  };
+  const isLogin = mode === "login";
+  const steps = [t("auth.step_account"), t("auth.step_personal"), t("auth.step_documents")];
 
-  const fetchCountries = useCallback(async () => {
-    try {
-      const response = await api.get("/common/geolocation/countries");
-      if (response.data && Array.isArray(response.data.results)) {
-        setCountries(response.data.results);
-      } else {
-        throw new Error("Davlatlar ro'yxati noto'g'ri formatda qaytdi.");
-      }
-    } catch (err) {
-      const errorMessage =
-        err.response?.status === 401
-          ? "Autentifikatsiya xatosi: Iltimos, tizimga qayta kiring."
-          : err.response?.status === 403
-            ? "Ruxsat yo'q: Davlatlar ro'yxatini olish uchun ruxsat kerak."
-            : err.response?.status === 404
-              ? "API endpoint topilmadi."
-              : err.response?.data?.detail ||
-              "Davlatlar ro‘yxatini yuklashda xato yuz berdi!";
-      toast.error(errorMessage, { position: "top-right", autoClose: 5000 });
-    }
-  }, []);
+  // Davlatlar faqat ro'yxatdan o'tish ochilganda kerak
+  useEffect(() => {
+    if (isLogin || countries.length) return;
+    geoApi
+      .countries()
+      .then(({ data }) => setCountries(listFrom(data)))
+      .catch((err) => toast.error(getErrorMessage(err, t("auth.err_countries"))));
+  }, [isLogin, countries.length, t]);
+
+  // Davlat → viloyatlar → tumanlar
+  useEffect(() => {
+    if (!form.country) return setRegions([]);
+    geoApi
+      .regions(form.country)
+      .then(({ data }) => setRegions(listFrom(data)))
+      .catch((err) => {
+        setRegions([]);
+        toast.error(getErrorMessage(err, t("auth.err_regions")));
+      });
+  }, [form.country, t]);
 
   useEffect(() => {
-    fetchCountries();
-  }, [fetchCountries]);
+    if (!form.cityRegion) return setDistricts([]);
+    geoApi
+      .region(form.cityRegion)
+      .then(({ data }) => setDistricts(data?.districts || []))
+      .catch((err) => {
+        setDistricts([]);
+        toast.error(getErrorMessage(err, t("auth.err_districts")));
+      });
+  }, [form.cityRegion, t]);
 
-  useEffect(() => {
-    if (formData.country) {
-      const fetchCities = async () => {
-        try {
-          const response = await api.get(
-            `/common/geolocation/city_with_districts/${formData.country}`
-          );
-          if (response.data) {
-            setCities([response.data]);
-            setDistricts(response.data.districts || []);
-          } else {
-            throw new Error(
-              "Shahar/tumanlar ro'yxati noto'g'ri formatda qaytdi."
-            );
-          }
-        } catch (err) {
-          const errorMessage =
-            err.response?.status === 401
-              ? "Autentifikatsiya xatosi: Iltimos, tizimga qayta kiring."
-              : err.response?.status === 404
-                ? "Shahar/tumanlar uchun API endpoint topilmadi."
-                : err.response?.data?.detail ||
-                "Shahar/tumanlarni yuklashda xato yuz berdi!";
-          toast.error(errorMessage, { position: "top-right", autoClose: 5000 });
-        }
-      };
-      fetchCities();
-    } else {
-      setCities([]);
-      setDistricts([]);
-      setFormData((prev) => ({ ...prev, cityRegion: "", district: "" }));
-    }
-  }, [formData.country]);
-
-  const handleInputChange = (e) => {
+  const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
-    setFormData((prev) => ({
-      ...prev,
-      [name]:
-        type === "checkbox"
-          ? checked
-          : name === "passportSeria"
-            ? value.toUpperCase()
-            : value,
-    }));
+    let next = type === "checkbox" ? checked : value;
+    if (DIGIT_FIELDS.has(name)) next = value.replace(/\D/g, "");
+    if (name === "passportSeria") next = value.toUpperCase().replace(/[^A-Z]/g, "");
+    const resets = name === "country" ? { cityRegion: "", district: "" } : name === "cityRegion" ? { district: "" } : {};
+    setForm((prev) => ({ ...prev, ...resets, [name]: next }));
+    if (errors[name]) setErrors((prev) => ({ ...prev, [name]: undefined }));
   };
 
-  const validateInputs = () => {
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    const {
-      email,
-      password,
-      repeatPassword,
-      currentPassword,
-      newPassword,
-      userType,
-      firstName,
-      lastName,
-      surname,
-      birthdate,
-      jshshir,
-      passportSeria,
-      passportNumber,
-      givenBy,
-      passportExpireDate,
-      country,
-      cityRegion,
-      district,
-      address1,
-      phone1,
-      zipCode,
-      companyName,
-      bankName,
-      accountNumber,
-      inn,
-      mfo,
-      oked,
-    } = formData;
-
-    if (showForgotPasswordModal) {
-      if (!email || !emailRegex.test(email))
-        return "Iltimos, to‘g‘ri email kiriting.";
-      if (!currentPassword) return "Joriy parol kiritilishi shart.";
-      if (!newPassword) return "Yangi parol kiritilishi shart.";
-      if (newPassword.length < 8)
-        return "Yangi parol kamida 8 belgi bo‘lishi kerak.";
-      if (newPassword !== repeatPassword) return "Yangi parollar mos kelmadi.";
-    } else if (isLogin) {
-      if (!email || !emailRegex.test(email))
-        return "Iltimos, to‘g‘ri email kiriting.";
-      if (!password) return "Parol kiritilishi shart.";
-      if (password.length < 8) return "Parol kamida 8 belgi bo‘lishi kerak.";
+  /** Joriy bosqich maydonlarini tekshiradi; xatolar maydon ostida ko'rsatiladi. */
+  const validate = () => {
+    const f = form;
+    const e = {};
+    if (isLogin) {
+      if (!EMAIL_RE.test(f.email)) e.email = t("auth.v_email");
+      if (!f.password) e.password = t("auth.v_password");
+    } else if (step === 0) {
+      if (!EMAIL_RE.test(f.email)) e.email = t("auth.v_email");
+      if (!f.password) e.password = t("auth.v_password");
+      else if (f.password.length < 8) e.password = t("auth.v_password_len");
+      if (f.password && f.password !== f.repeatPassword) e.repeatPassword = t("auth.v_password_match");
+    } else if (step === 1) {
+      if (!f.lastName) e.lastName = t("auth.v_last_name");
+      if (!f.firstName) e.firstName = t("auth.v_first_name");
+      if (!f.surname) e.surname = t("auth.v_surname");
+      if (f.userType === "I" && !f.birthdate) e.birthdate = t("auth.v_birthdate");
+      if (!/^\d{9}$/.test(f.phone1)) e.phone1 = t("auth.v_phone");
+      if (!f.country) e.country = t("auth.v_country");
+      if (!f.cityRegion) e.cityRegion = t("auth.v_region");
+      if (!f.district) e.district = t("auth.v_district");
+      if (!f.address1) e.address1 = t("auth.v_address");
+      if (!f.zipCode) e.zipCode = t("auth.v_zip");
+    } else if (f.userType === "I") {
+      if (!/^\d{14}$/.test(f.jshshir)) e.jshshir = t("auth.v_jshshir");
+      if (!/^[A-Z]{2}$/.test(f.passportSeria)) e.passportSeria = t("auth.v_passport_seria");
+      if (!/^\d{7}$/.test(f.passportNumber)) e.passportNumber = t("auth.v_passport_number");
+      if (!f.givenBy) e.givenBy = t("auth.v_given_by");
+      if (!f.passportExpireDate) e.passportExpireDate = t("auth.v_passport_expire");
     } else {
-      if (!email || !emailRegex.test(email))
-        return "Iltimos, to‘g‘ri email kiriting.";
-      if (!password) return "Parol kiritilishi shart.";
-      if (password.length < 8) return "Parol kamida 8 belgi bo‘lishi kerak.";
-      if (password !== repeatPassword) return "Parollar mos kelmadi.";
-      if (!firstName) return "Ism kiritilishi shart.";
-      if (!lastName) return "Familiya kiritilishi shart.";
-      if (!surname) return "Otasining ismi kiritilishi shart.";
-      if (!birthdate) return "Tug‘ilgan sana kiritilishi shart.";
-      if (!jshshir || !/^\d{14}$/.test(jshshir))
-        return "JShShIR 14 raqamdan iborat bo‘lishi kerak.";
-      if (!passportSeria || !/^[A-Z]{2}$/.test(passportSeria))
-        return "Pasport seriyasi 2 ta katta harfdan iborat bo‘lishi kerak.";
-      if (!passportNumber || !/^\d{7}$/.test(passportNumber))
-        return "Pasport raqami 7 raqamdan iborat bo‘lishi kerak.";
-      if (!givenBy) return "Pasportni kim berdi maydoni kiritilishi shart.";
-      if (!passportExpireDate)
-        return "Pasport amal qilish muddati kiritilishi shart.";
-      if (!country) return "Davlat kiritilishi shart.";
-      if (!cityRegion) return "Shahar/viloyat kiritilishi shart.";
-      if (!district) return "Tuman kiritilishi shart.";
-      if (!address1) return "Manzil kiritilishi shart.";
-      if (!phone1 || !/^\d{9}$/.test(phone1))
-        return "Telefon raqami 9 raqamdan iborat bo‘lishi kerak (masalan, 9991234567).";
-      if (!zipCode) return "Pochta indeksi kiritilishi shart.";
-      if (userType === "L") {
-        if (!companyName) return "Kompaniya nomi kiritilishi shart.";
-        if (!bankName) return "Bank nomi kiritilishi shart.";
-        if (!accountNumber || !/^\d+$/.test(accountNumber))
-          return "Hisob raqami faqat raqamlardan iborat bo‘lishi kerak.";
-        if (!inn || !/^\d{9}$/.test(inn))
-          return "INN 9 raqamdan iborat bo‘lishi kerak.";
-        if (!mfo || !/^\d{5}$/.test(mfo))
-          return "MFO 5 raqamdan iborat bo‘lishi kerak.";
-        if (!oked || !/^\d{5}$/.test(oked))
-          return "OKED 5 raqamdan iborat bo‘lishi kerak.";
-      }
+      if (!f.companyName) e.companyName = t("auth.v_company");
+      if (!f.bankName) e.bankName = t("auth.v_bank");
+      if (!/^\d{20}$/.test(f.accountNumber)) e.accountNumber = t("auth.v_account");
+      if (!/^\d{9}$/.test(f.inn)) e.inn = t("auth.v_inn");
+      if (!/^\d{5}$/.test(f.mfo)) e.mfo = t("auth.v_mfo");
+      if (!/^\d{5}$/.test(f.oked)) e.oked = t("auth.v_oked");
     }
-    return null;
+    setErrors(e);
+    const first = Object.keys(e)[0];
+    if (first) document.getElementById(first)?.focus();
+    return !first;
   };
 
-  const handleSubmit = async () => {
-    const validationError = validateInputs();
+  const register = async () => {
+    // Raqamli identifikatorlar SATR sifatida yuboriladi (boshidagi nollar saqlanadi)
+    const payload = {
+      email: form.email.trim(),
+      password: form.password,
+      user_type: form.userType,
+      first_name: form.firstName,
+      last_name: form.lastName,
+      surname: form.surname,
+      country: form.country,
+      city_region: form.cityRegion,
+      district: form.district,
+      address_1: form.address1,
+      phone_1: `+998${form.phone1}`,
+      zip_code: form.zipCode,
+    };
+    if (form.userType === "I") {
+      payload.individual_data = {
+        birthdate: form.birthdate,
+        JShShIR: form.jshshir,
+        passport_seria: form.passportSeria,
+        passport_number: String(form.passportNumber),
+        given_by: form.givenBy,
+        passport_expire_date: form.passportExpireDate,
+      };
+    } else {
+      payload.legal_entity_data = {
+        company_name: form.companyName,
+        bank_name: form.bankName,
+        account_number: form.accountNumber,
+        INN: form.inn,
+        MFO: form.mfo,
+        OKED: form.oked,
+      };
+    }
+    await authApi.register(payload);
+    await authApi.login(payload.email, form.password);
+    toast.success(t("auth.register_success"));
+    navigate("/admin/default");
+  };
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    if (submitting || !validate()) return;
+    if (!isLogin && step < steps.length - 1) {
+      setStep((s) => s + 1);
+      return;
+    }
+    setSubmitting(true);
     try {
-      if (showForgotPasswordModal) {
-        await api.post("/auth/send-reset-password-email/", {
-          email : formData.email
-        });
-        toast.success(
-          "Iltimos emailingizni tekshiring.",
-          {
-            position: "top-right",
-            autoClose: 5000,
-          }
-        );
-        localStorage.setItem("reset-email",formData.email)
-        setShowForgotPasswordModal(false);
-        setFormData({
-          ...formData,
-          email: "",
-          currentPassword: "",
-          newPassword: "",
-          repeatPassword: "",
-        });
-        setIsLogin(true);
-        localStorage.removeItem("access_token");
-        localStorage.removeItem("refresh_token");
-      } else if (isLogin) {
-        const response = await api.post("/auth/token/", {
-          email: formData.email,
-          password: formData.password,
-        });
-        localStorage.setItem("access_token", response.data.access);
-        localStorage.setItem("refresh_token", response.data.refresh);
-        toast.success("Tizimga muvaffaqiyatli kirildi!", {
-          position: "top-right",
-          autoClose: 5000,
-        });
+      if (isLogin) {
+        await authApi.login(form.email.trim(), form.password, { remember: form.keepLoggedIn });
         navigate("/admin/default");
       } else {
-        const registerData = {
-          email: formData.email,
-          password: formData.password,
-          user_type: formData.userType,
-          first_name: formData.firstName,
-          last_name: formData.lastName,
-          surname: formData.surname,
-          country: formData.country,
-          city_region: formData.cityRegion,
-          district: formData.district,
-          address_1: formData.address1,
-          phone_1: `+998${formData.phone1}`,
-          zip_code: formData.zipCode,
-          individual_data: {
-            birthdate: formData.birthdate,
-            JShShIR: parseFloat(formData.jshshir),
-            passport_seria: formData.passportSeria,
-            passport_number: parseFloat(formData.passportNumber),
-            given_by: formData.givenBy,
-            passport_expire_date: formData.passportExpireDate,
-          },
-        };
-        if (formData.userType === "L") {
-          registerData.legal_entity_data = {
-            company_name: formData.companyName,
-            bank_name: formData.bankName,
-            account_number: formData.accountNumber,
-            INN: formData.inn,
-            MFO: formData.mfo,
-            OKED: formData.oked,
-          };
-        }
-        console.log(registerData);
-
-        const response = await api.post("/users/register/", registerData);
-        const response2 = await api.post("/auth/token/", {
-          email: formData.email,
-          password: formData.password,
-        });
-        localStorage.setItem("access_token", response2.data.access);
-        localStorage.setItem("refresh_token", response2.data.refresh);
-        toast.success(
-          "Ro‘yxatdan o‘tish muvaffaqiyatli!",
-          {
-            position: "top-right",
-            autoClose: 3000,
-          }
-        );
-        navigate("/admin/default");
-
-        setFormData({
-          email: "",
-          password: "",
-          repeatPassword: "",
-          currentPassword: "",
-          newPassword: "",
-          userType: "I",
-          firstName: "",
-          lastName: "",
-          surname: "",
-          birthdate: "",
-          jshshir: "",
-          passportSeria: "",
-          passportNumber: "",
-          givenBy: "",
-          passportExpireDate: "",
-          country: "",
-          cityRegion: "",
-          district: "",
-          address1: "",
-          phone1: "",
-          zipCode: "",
-          companyName: "",
-          bankName: "",
-          accountNumber: "",
-          inn: "",
-          mfo: "",
-          oked: "",
-          keepLoggedIn: false,
-        });
+        await register();
       }
     } catch (err) {
-      if (err.response?.status === 401 && showForgotPasswordModal) {
-        try {
-          const refreshResponse = await api.post("/auth/token-refresh/", {
-            refresh: localStorage.getItem("refresh_token"),
-          });
-          localStorage.setItem("access_token", refreshResponse.data.access);
-          await api.post("/auth/change-password/", {
-            current_password: formData.currentPassword,
-            new_password: formData.newPassword,
-            repeat_password: formData.repeatPassword,
-          });
-          toast.success(
-            "Parol muvaffaqiyatli o‘zgartirildi! Iltimos, yangi parol bilan tizimga kiring.",
-            {
-              position: "top-right",
-              autoClose: 5000,
-            }
-          );
-          setShowForgotPasswordModal(false);
-          setFormData({
-            ...formData,
-            email: "",
-            currentPassword: "",
-            newPassword: "",
-            repeatPassword: "",
-          });
-          setIsLogin(true);
-          localStorage.removeItem("access_token");
-          localStorage.removeItem("refresh_token");
-        } catch (refreshErr) {
-          toast.error("Sessiya muddati tugadi. Iltimos, qayta kiring.", {
-            position: "top-right",
-            autoClose: 5000,
-          });
-          setShowForgotPasswordModal(false);
-          setIsLogin(true);
-        }
-      } else {
-        const errorMessage =
-          err.response?.data?.detail ||
-          err.response?.data?.errors?.map((e) => e.message).join(", ") ||
-          (showForgotPasswordModal
-            ? "Parolni o‘zgartirish muvaffaqiyatsiz. Joriy parolni tekshiring."
-            : isLogin
-              ? "Kirish muvaffaqiyatsiz. Email yoki parolni tekshiring."
-              : "Ro‘yxatdan o‘tish muvaffaqiyatsiz. Ma'lumotlarni tekshiring.");
-        toast.error(errorMessage, { position: "top-right", autoClose: 5000 });
-      }
+      toast.error(getErrorMessage(err, isLogin ? t("auth.err_login") : t("auth.err_register")));
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const toggleForm = () => {
-    setIsLogin(!isLogin);
-    setShowForgotPasswordModal(false);
-    setFormData({
-      email: "",
-      password: "",
-      repeatPassword: "",
-      currentPassword: "",
-      newPassword: "",
-      userType: "I",
-      firstName: "",
-      lastName: "",
-      surname: "",
-      birthdate: "",
-      jshshir: "",
-      passportSeria: "",
-      passportNumber: "",
-      givenBy: "",
-      passportExpireDate: "",
-      country: "",
-      cityRegion: "",
-      district: "",
-      address1: "",
-      phone1: "",
-      zipCode: "",
-      companyName: "",
-      bankName: "",
-      accountNumber: "",
-      inn: "",
-      mfo: "",
-      oked: "",
-      keepLoggedIn: false,
-    });
-    setShowPassword({
-      password: false,
-      repeatPassword: false,
-      currentPassword: false,
-      newPassword: false,
-    });
+  const signInAsDemo = async () => {
+    setForm((p) => ({ ...p, email: DEMO.email, password: DEMO.password }));
+    setErrors({});
+    setDemoLoading(true);
+    try {
+      await authApi.login(DEMO.email, DEMO.password, { remember: false });
+      navigate("/admin/default");
+    } catch (err) {
+      toast.error(getErrorMessage(err, t("auth.err_login")));
+    } finally {
+      setDemoLoading(false);
+    }
   };
 
-  const openForgotPasswordModal = () => {
-    
-    setShowForgotPasswordModal(true);
+  const switchMode = (next) => {
+    setMode(next);
+    setStep(0);
+    setErrors({});
+    setForm((prev) => ({ ...EMPTY_FORM, email: prev.email }));
   };
 
-  const closeForgotPasswordModal = () => {
-    setShowForgotPasswordModal(false);
-    setFormData({
-      ...formData,
-      email: "",
-      currentPassword: "",
-      newPassword: "",
-      repeatPassword: "",
-    });
-    setShowPassword({
-      password: false,
-      repeatPassword: false,
-      currentPassword: false,
-      newPassword: false,
-    });
+  const sendReset = async (event) => {
+    event.preventDefault();
+    if (!EMAIL_RE.test(resetEmail)) {
+      setResetError(t("auth.v_email"));
+      return;
+    }
+    setResetSending(true);
+    try {
+      await authApi.sendResetPasswordEmail(resetEmail.trim());
+      localStorage.setItem("reset-email", resetEmail.trim());
+      toast.success(t("auth.check_email"));
+      setResetOpen(false);
+    } catch (err) {
+      setResetError(getErrorMessage(err, t("auth.err_reset_send")));
+    } finally {
+      setResetSending(false);
+    }
   };
+
+  const field = (name) => ({ id: name, name, value: form[name], onChange: handleChange, invalid: Boolean(errors[name]) });
+  const selectOptions = useMemo(
+    () => ({
+      country: countries,
+      cityRegion: regions,
+      district: districts,
+    }),
+    [countries, regions, districts]
+  );
+
+  // Oddiy funksiya (komponent emas): har renderda yangi komponent turi yaratilib, select qayta o'rnatilmasligi uchun
+  const geoSelect = ({ name, label, placeholder, disabled }) => (
+    <Field label={label} htmlFor={name} error={errors[name]} required>
+      <Select {...field(name)} disabled={disabled}>
+        <option value="">{placeholder}</option>
+        {selectOptions[name].map((option) => (
+          <option key={option.id} value={option.id}>
+            {option.name}
+          </option>
+        ))}
+      </Select>
+    </Field>
+  );
 
   return (
-    <div className="w-full min-h-screen bg-gray-100 dark:bg-gray-900 flex items-center justify-center px-4 py-12">
-      <div className="w-full max-w-md bg-white dark:bg-gray-800  shadow-lg p-8">
-        <h4 className="text-3xl font-bold text-gray-800 dark:text-white mb-2">
-          {isLogin ? "Kirish" : "Ro‘yxatdan o‘tish"}
-        </h4>
-        <p className="text-gray-600 dark:text-gray-300 mb-6">
-          {isLogin
-            ? "Email va parolni kiriting!"
-            : "Yangi hisob yaratish uchun ma'lumotlarni kiriting!"}
-        </p>
-        <ToastContainer />
-        <div className="mb-6 flex items-center gap-3">
-          <div className="h-px w-full bg-gray-200 dark:bg-gray-700" />
-          <p className="text-gray-600 dark:text-gray-300">yoki</p>
-          <div className="h-px w-full bg-gray-200 dark:bg-gray-700" />
-        </div>
-        <div>
-          <InputField
-            extra="mb-4"
-            label="Email*"
-            placeholder="mail@simmmple.com"
-            id="email"
-            type="email"
-            value={formData.email}
-            onChange={handleInputChange}
-            name="email"
-          />
-          {isLogin && !showForgotPasswordModal ? (
-            <>
-              <InputField
-                extra="mb-4"
-                label="Parol*"
-                placeholder="Kamida 8 belgi"
-                id="password"
-                type={showPassword.password ? "text" : "password"}
-                value={formData.password}
-                onChange={handleInputChange}
-                name="password"
-                showPassword={showPassword.password}
-                toggleShowPassword={() => toggleShowPassword("password")}
-              />
-              <div className="mb-4 flex items-center justify-between">
-                <div className="flex items-center">
-                  <Checkbox
-                    checked={formData.keepLoggedIn}
-                    onChange={handleInputChange}
-                    name="keepLoggedIn"
-                  />
-                  <p className="ml-2 text-sm text-gray-600 dark:text-gray-300">
-                    Meni eslab qol
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={openForgotPasswordModal}
-                  className="text-sm text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
-                >
-                  Parolni unutdingizmi?
-                </button>
-              </div>
-            </>
-          ) : !showForgotPasswordModal ? (
-            <>
-              <InputField
-                extra="mb-4"
-                label="Parol*"
-                placeholder="Kamida 8 belgi"
-                id="password"
-                type={showPassword.password ? "text" : "password"}
-                value={formData.password}
-                onChange={handleInputChange}
-                name="password"
-                showPassword={showPassword.password}
-                toggleShowPassword={() => toggleShowPassword("password")}
-              />
-              <InputField
-                extra="mb-4"
-                label="Parolni takrorlang*"
-                placeholder="Kamida 8 belgi"
-                id="repeatPassword"
-                type={showPassword.repeatPassword ? "text" : "password"}
-                value={formData.repeatPassword}
-                onChange={handleInputChange}
-                name="repeatPassword"
-                showPassword={showPassword.repeatPassword}
-                toggleShowPassword={() => toggleShowPassword("repeatPassword")}
-              />
+    <AuthShell wide={!isLogin}>
+      <div className="mb-8">
+        <h1 className="text-[28px] font-semibold leading-tight">{isLogin ? t("auth.welcome_title") : t("auth.sign_up")}</h1>
+        <p className="mt-2 text-slate-500 dark:text-slate-400">{isLogin ? t("auth.sign_in_hint") : t("auth.sign_up_hint")}</p>
+      </div>
 
-              <InputField
-                extra="mb-4"
-                label="Ism*"
-                placeholder="Ismingiz"
-                id="firstName"
-                type="text"
-                value={formData.firstName}
-                onChange={handleInputChange}
-                name="firstName"
-              />
-              <InputField
-                extra="mb-4"
-                label="Familiya*"
-                placeholder="Familiyangiz"
-                id="lastName"
-                type="text"
-                value={formData.lastName}
-                onChange={handleInputChange}
-                name="lastName"
-              />
-              <InputField
-                extra="mb-4"
-                label="Otasining ismi*"
-                placeholder="Otasining ismi"
-                id="surname"
-                type="text"
-                value={formData.surname}
-                onChange={handleInputChange}
-                name="surname"
-              />
-              <InputField
-                extra="mb-4"
-                label="Tug‘ilgan sana*"
-                id="birthdate"
-                type="date"
-                value={formData.birthdate}
-                onChange={handleInputChange}
-                name="birthdate"
-              />
-              <SelectField
-                label="Davlat*"
-                value={formData.country}
-                onChange={handleInputChange}
-                name="country"
-                options={countries}
-                placeholder="Davlatni tanlang"
-              />
-              <SelectField
-                label="Shahar/Viloyat*"
-                value={formData.cityRegion}
-                onChange={handleInputChange}
-                name="cityRegion"
-                options={cities}
-                placeholder="Shahar/viloyatni tanlang"
-              />
-              <SelectField
-                label="Tuman*"
-                value={formData.district}
-                onChange={handleInputChange}
-                name="district"
-                options={districts}
-                placeholder="Tumanni tanlang"
-              />
-              <InputField
-                extra="mb-4"
-                label="Manzil*"
-                placeholder="Manzil"
-                id="address1"
-                type="text"
-                value={formData.address1}
-                onChange={handleInputChange}
-                name="address1"
-              />
-              <InputField
-                extra="mb-4"
-                label="Telefon raqami*"
-                placeholder="9991234567"
-                id="phone1"
-                type="text"
-                maxLength="9"
-                value={formData.phone1}
-                onChange={handleInputChange}
-                name="phone1"
-              />
-              <InputField
-                extra="mb-4"
-                label="Pochta indeksi*"
-                placeholder="Pochta indeksi"
-                id="zipCode"
-                type="text"
-                value={formData.zipCode}
-                onChange={handleInputChange}
-                name="zipCode"
-              />
-              <SelectField
-                label="Foydalanuvchi turi*"
-                value={formData.userType}
-                onChange={handleInputChange}
-                name="userType"
-                options={[
-                  { id: "I", name: "Jismoniy shaxs" },
-                  { id: "L", name: "Yuridik shaxs" },
-                ]}
-                placeholder="Foydalanuvchi turini tanlang"
-              />
-              {formData.userType === "I" && (
-                <>
-                  <InputField
-                    extra="mb-4"
-                    label="JShShIR*"
-                    placeholder="12345678901234"
-                    id="jshshir"
-                    type="text"
-                    maxLength="14"
-                    value={formData.jshshir}
-                    onChange={handleInputChange}
-                    name="jshshir"
-                  />
-                  <InputField
-                    extra="mb-4"
-                    label="Pasport seriyasi*"
-                    placeholder="AA"
-                    id="passportSeria"
-                    type="text"
-                    maxLength="2"
-                    value={formData.passportSeria}
-                    onChange={handleInputChange}
-                    name="passportSeria"
-                  />
-                  <InputField
-                    extra="mb-4"
-                    label="Pasport raqami*"
-                    placeholder="1234567"
-                    id="passportNumber"
-                    type="text"
-                    maxLength="7"
-                    value={formData.passportNumber}
-                    onChange={handleInputChange}
-                    name="passportNumber"
-                  />
-                  <InputField
-                    extra="mb-4"
-                    label="Kim tomonidan berilgan*"
-                    placeholder="Masalan, Toshkent sh. IIB"
-                    id="givenBy"
-                    type="text"
-                    value={formData.givenBy}
-                    onChange={handleInputChange}
-                    name="givenBy"
-                  />
-                  <InputField
-                    extra="mb-4"
-                    label="Pasport amal qilish muddati*"
-                    id="passportExpireDate"
-                    type="date"
-                    value={formData.passportExpireDate}
-                    onChange={handleInputChange}
-                    name="passportExpireDate"
-                  />
-                </>
-              )}
+      {!isLogin && <Stepper steps={steps} current={step} />}
 
-              {formData.userType === "L" && (
-                <>
-                  <InputField
-                    extra="mb-4"
-                    label="Kompaniya nomi*"
-                    placeholder="Kompaniya nomi"
-                    id="companyName"
-                    type="text"
-                    value={formData.companyName}
-                    onChange={handleInputChange}
-                    name="companyName"
-                  />
-                  <InputField
-                    extra="mb-4"
-                    label="Bank nomi*"
-                    placeholder="Bank nomi"
-                    id="bankName"
-                    type="text"
-                    value={formData.bankName}
-                    onChange={handleInputChange}
-                    name="bankName"
-                  />
-                  <InputField
-                    extra="mb-4"
-                    label="Hisob raqami*"
-                    placeholder="Hisob raqami"
-                    id="accountNumber"
-                    type="text"
-                    value={formData.accountNumber}
-                    onChange={handleInputChange}
-                    name="accountNumber"
-                  />
-                  <InputField
-                    extra="mb-4"
-                    label="INN*"
-                    placeholder="123456789"
-                    id="inn"
-                    type="text"
-                    maxLength="9"
-                    value={formData.inn}
-                    onChange={handleInputChange}
-                    name="inn"
-                  />
-                  <InputField
-                    extra="mb-4"
-                    label="MFO*"
-                    placeholder="12345"
-                    id="mfo"
-                    type="text"
-                    maxLength="5"
-                    value={formData.mfo}
-                    onChange={handleInputChange}
-                    name="mfo"
-                  />
-                  <InputField
-                    extra="mb-4"
-                    label="OKED*"
-                    placeholder="12345"
-                    id="oked"
-                    type="text"
-                    maxLength="5"
-                    value={formData.oked}
-                    onChange={handleInputChange}
-                    name="oked"
-                  />
-                </>
-              )}
-            </>
-          ) : null}
-          <button
-            onClick={handleSubmit}
-            className="w-full rounded-lg bg-blue-600 py-3 text-base font-medium text-white transition duration-200 hover:bg-blue-700 active:bg-blue-800 dark:bg-blue-500 dark:hover:bg-blue-400"
-          >
-            {isLogin ? "Kirish" : "Ro‘yxatdan o‘tish"}
-          </button>
-        </div>
-
-        {showForgotPasswordModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-600 bg-opacity-50">
-            <div className="w-full max-w-md bg-white dark:bg-gray-800 rounded-2xl shadow-lg p-8">
-              <h3 className="text-2xl font-bold text-gray-800 dark:text-white mb-4">
-                Parolni O‘zgartirish
-              </h3>
-              <div>
-                <InputField
-                  extra="mb-4"
-                  label="Email*"
-                  placeholder="mail@simmmple.com"
-                  id="email"
-                  type="email"
-                  value={formData.email}
-                  onChange={handleInputChange}
-                  name="email"
-                />
-                {/* <InputField
-                  extra="mb-4"
-                  label="Joriy parol*"
-                  placeholder="Joriy parolni kiriting"
-                  id="currentPassword"
-                  type={showPassword.currentPassword ? "text" : "password"}
-                  value={formData.currentPassword}
-                  onChange={handleInputChange}
-                  name="currentPassword"
-                  showPassword={showPassword.currentPassword}
-                  toggleShowPassword={() => toggleShowPassword("currentPassword")}
-                />
-                <InputField
-                  extra="mb-4"
-                  label="Yangi parol*"
-                  placeholder="Kamida 8 belgi"
-                  id="newPassword"
-                  type={showPassword.newPassword ? "text" : "password"}
-                  value={formData.newPassword}
-                  onChange={handleInputChange}
-                  name="newPassword"
-                  showPassword={showPassword.newPassword}
-                  toggleShowPassword={() => toggleShowPassword("newPassword")}
-                />
-                <InputField
-                  extra="mb-4"
-                  label="Yangi parolni takrorlang*"
-                  placeholder="Kamida 8 belgi"
-                  id="repeatPassword"
-                  type={showPassword.repeatPassword ? "text" : "password"}
-                  value={formData.repeatPassword}
-                  onChange={handleInputChange}
-                  name="repeatPassword"
-                  showPassword={showPassword.repeatPassword}
-                  toggleShowPassword={() => toggleShowPassword("repeatPassword")}
-                /> */}
-                <div className="flex justify-end gap-3">
-                  <button
-                    type="button"
-                    onClick={closeForgotPasswordModal}
-                    className="rounded-lg bg-gray-200 px-4 py-2 text-base font-medium text-gray-700 transition duration-200 hover:bg-gray-300 dark:bg-gray-600 dark:text-gray-200 dark:hover:bg-gray-500"
-                  >
-                    Bekor qilish
-                  </button>
-                  <button
-                    onClick={handleSubmit}
-                    className="rounded-lg bg-blue-600 px-4 py-2 text-base font-medium text-white transition duration-200 hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-400"
-                  >
-                    Parolni O‘zgartirish
-                  </button>
-                </div>
+      <form onSubmit={handleSubmit} noValidate className="space-y-5">
+        {/* ---------- Kirish ---------- */}
+        {isLogin && DEMO_ENABLED && (
+          <div className="rounded-2xl border border-accent-500/30 bg-accent-50 p-4 dark:border-accent-400/20 dark:bg-accent-500/10">
+            <div className="flex items-start gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent-500 text-white">
+                <LuFlaskConical className="h-4 w-4" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-slate-900 dark:text-white">{t("auth.demo_title")}</p>
+                <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-300">
+                  {CAME_FOR_DEMO && form.email === DEMO.email ? t("auth.demo_filled") : t("auth.demo_text")}
+                </p>
               </div>
             </div>
+            <Button type="button" variant="secondary" size="sm" block className="mt-3" loading={demoLoading} onClick={signInAsDemo}>
+              {t("auth.demo_btn")}
+            </Button>
           </div>
         )}
+        {isLogin && (
+          <>
+            <Field label={t("auth.email_label")} htmlFor="email" error={errors.email}>
+              <Input {...field("email")} type="email" icon={LuMail} placeholder="name@example.com" autoComplete="email" autoFocus />
+            </Field>
+            <Field
+              label={
+                <span className="flex items-center justify-between">
+                  {t("auth.password_label")}
+                  <button
+                    type="button"
+                    className="link text-sm"
+                    onClick={() => {
+                      setResetEmail(form.email);
+                      setResetError("");
+                      setResetOpen(true);
+                    }}
+                  >
+                    {t("auth.forgot_password")}
+                  </button>
+                </span>
+              }
+              htmlFor="password"
+              error={errors.password}
+            >
+              <PasswordInput {...field("password")} placeholder={t("auth.password_placeholder")} autoComplete="current-password" />
+            </Field>
+            <Checkbox name="keepLoggedIn" checked={form.keepLoggedIn} onChange={handleChange} label={t("auth.remember_me")} />
+          </>
+        )}
 
-        <div className="mt-6 text-center">
-          <span className="text-sm text-gray-600 dark:text-gray-300">
-            {isLogin ? "Hali ro‘yxatdan o‘tmaganmisiz?" : "Hisobingiz bormi?"}
-          </span>
-          <button
-            onClick={toggleForm}
-            className="ml-1 text-sm font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
+        {/* ---------- Ro'yxat: 1. Akkaunt ---------- */}
+        {!isLogin && step === 0 && (
+          <>
+            <div>
+              <p className="form-label">{t("auth.user_type_label")}</p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <ChoiceCard
+                  selected={form.userType === "I"}
+                  onClick={() => setForm((p) => ({ ...p, userType: "I" }))}
+                  icon={LuUser}
+                  title={t("auth.individual")}
+                  description={t("auth.individual_hint")}
+                />
+                <ChoiceCard
+                  selected={form.userType === "L"}
+                  onClick={() => setForm((p) => ({ ...p, userType: "L" }))}
+                  icon={LuBuilding2}
+                  title={t("auth.legal_entity")}
+                  description={t("auth.legal_hint")}
+                />
+              </div>
+            </div>
+            <Field label={t("auth.email_label")} htmlFor="email" error={errors.email} required>
+              <Input {...field("email")} type="email" icon={LuMail} placeholder="name@example.com" autoComplete="email" />
+            </Field>
+            <div className="grid gap-5 sm:grid-cols-2">
+              <Field label={t("auth.password_label")} htmlFor="password" error={errors.password} hint={t("auth.password_hint")} required>
+                <PasswordInput {...field("password")} placeholder={t("auth.password_placeholder")} autoComplete="new-password" />
+              </Field>
+              <Field label={t("auth.repeat_password_label")} htmlFor="repeatPassword" error={errors.repeatPassword} required>
+                <PasswordInput {...field("repeatPassword")} placeholder={t("auth.password_placeholder")} autoComplete="new-password" />
+              </Field>
+            </div>
+          </>
+        )}
+
+        {/* ---------- Ro'yxat: 2. Shaxsiy ma'lumotlar ---------- */}
+        {!isLogin && step === 1 && (
+          <>
+            <div className="grid gap-5 sm:grid-cols-3">
+              <Field label={t("auth.last_name_label")} htmlFor="lastName" error={errors.lastName} required>
+                <Input {...field("lastName")} placeholder={t("auth.last_name_placeholder")} autoComplete="family-name" />
+              </Field>
+              <Field label={t("auth.first_name_label")} htmlFor="firstName" error={errors.firstName} required>
+                <Input {...field("firstName")} placeholder={t("auth.first_name_placeholder")} autoComplete="given-name" />
+              </Field>
+              <Field label={t("auth.surname_label")} htmlFor="surname" error={errors.surname} required>
+                <Input {...field("surname")} placeholder={t("auth.surname_placeholder")} />
+              </Field>
+            </div>
+            <div className="grid gap-5 sm:grid-cols-2">
+              <Field label={t("auth.phone_label")} htmlFor="phone1" error={errors.phone1} required>
+                <div className="flex">
+                  <span className="inline-flex items-center rounded-l-lg border border-r-0 border-slate-300 bg-slate-50 px-3 text-sm text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">+998</span>
+                  <Input {...field("phone1")} inputMode="numeric" maxLength={9} placeholder="901234567" className="rounded-l-none" autoComplete="tel-national" />
+                </div>
+              </Field>
+              {form.userType === "I" && (
+                <Field label={t("auth.birthdate_label")} htmlFor="birthdate" error={errors.birthdate} required>
+                  <Input {...field("birthdate")} type="date" />
+                </Field>
+              )}
+            </div>
+            <div className="grid gap-5 sm:grid-cols-3">
+              {geoSelect({ name: "country", label: t("auth.country_label"), placeholder: t("auth.country_placeholder") })}
+              {geoSelect({ name: "cityRegion", label: t("auth.region_label"), placeholder: t("auth.region_placeholder"), disabled: !form.country })}
+              {geoSelect({ name: "district", label: t("auth.district_label"), placeholder: t("auth.district_placeholder"), disabled: !form.cityRegion })}
+            </div>
+            <div className="grid gap-5 sm:grid-cols-[1fr_160px]">
+              <Field label={t("auth.address_label")} htmlFor="address1" error={errors.address1} required>
+                <Input {...field("address1")} placeholder={t("auth.address_placeholder")} autoComplete="street-address" />
+              </Field>
+              <Field label={t("auth.zip_label")} htmlFor="zipCode" error={errors.zipCode} required>
+                <Input {...field("zipCode")} inputMode="numeric" placeholder={t("auth.zip_placeholder")} autoComplete="postal-code" />
+              </Field>
+            </div>
+          </>
+        )}
+
+        {/* ---------- Ro'yxat: 3. Hujjatlar ---------- */}
+        {!isLogin && step === 2 && form.userType === "I" && (
+          <>
+            <Field label={t("auth.jshshir_label")} htmlFor="jshshir" error={errors.jshshir} hint={t("auth.jshshir_hint")} required>
+              <Input {...field("jshshir")} inputMode="numeric" maxLength={14} placeholder="12345678901234" className="tabular tracking-wider" />
+            </Field>
+            <div className="grid gap-5 sm:grid-cols-[120px_1fr]">
+              <Field label={t("auth.passport_seria_label")} htmlFor="passportSeria" error={errors.passportSeria} required>
+                <Input {...field("passportSeria")} maxLength={2} placeholder="AA" className="uppercase tracking-widest" />
+              </Field>
+              <Field label={t("auth.passport_number_label")} htmlFor="passportNumber" error={errors.passportNumber} required>
+                <Input {...field("passportNumber")} inputMode="numeric" maxLength={7} placeholder="1234567" className="tabular tracking-wider" />
+              </Field>
+            </div>
+            <div className="grid gap-5 sm:grid-cols-2">
+              <Field label={t("auth.given_by_label")} htmlFor="givenBy" error={errors.givenBy} required>
+                <Input {...field("givenBy")} placeholder={t("auth.given_by_placeholder")} />
+              </Field>
+              <Field label={t("auth.passport_expire_label")} htmlFor="passportExpireDate" error={errors.passportExpireDate} required>
+                <Input {...field("passportExpireDate")} type="date" />
+              </Field>
+            </div>
+          </>
+        )}
+        {!isLogin && step === 2 && form.userType === "L" && (
+          <>
+            <Field label={t("auth.company_label")} htmlFor="companyName" error={errors.companyName} required>
+              <Input {...field("companyName")} placeholder={t("auth.company_placeholder")} autoComplete="organization" />
+            </Field>
+            <div className="grid gap-5 sm:grid-cols-2">
+              <Field label={t("auth.bank_label")} htmlFor="bankName" error={errors.bankName} required>
+                <Input {...field("bankName")} placeholder={t("auth.bank_placeholder")} />
+              </Field>
+              <Field label={t("auth.account_label")} htmlFor="accountNumber" error={errors.accountNumber} required>
+                <Input {...field("accountNumber")} inputMode="numeric" maxLength={20} placeholder={t("auth.account_placeholder")} className="tabular" />
+              </Field>
+            </div>
+            <div className="grid gap-5 sm:grid-cols-3">
+              <Field label={t("auth.inn_label")} htmlFor="inn" error={errors.inn} required>
+                <Input {...field("inn")} inputMode="numeric" maxLength={9} placeholder="123456789" className="tabular" />
+              </Field>
+              <Field label={t("auth.mfo_label")} htmlFor="mfo" error={errors.mfo} required>
+                <Input {...field("mfo")} inputMode="numeric" maxLength={5} placeholder="12345" className="tabular" />
+              </Field>
+              <Field label={t("auth.oked_label")} htmlFor="oked" error={errors.oked} required>
+                <Input {...field("oked")} inputMode="numeric" maxLength={5} placeholder="12345" className="tabular" />
+              </Field>
+            </div>
+          </>
+        )}
+
+        {/* ---------- Tugmalar ---------- */}
+        <div className={cn("flex gap-3 pt-1", !isLogin && step > 0 && "justify-between")}>
+          {!isLogin && step > 0 && (
+            <Button variant="secondary" size="lg" icon={LuArrowLeft} onClick={() => setStep((s) => s - 1)}>
+              {t("auth.back")}
+            </Button>
+          )}
+          <Button
+            type="submit"
+            size="lg"
+            loading={submitting}
+            block={isLogin || step === 0}
+            iconRight={!isLogin && step < steps.length - 1 ? LuArrowRight : undefined}
           >
-            {isLogin ? "Hisob yaratish" : "Kirish"}
-          </button>
+            {isLogin ? t("auth.sign_in") : step < steps.length - 1 ? t("auth.next") : t("auth.sign_up")}
+          </Button>
         </div>
-      </div>
-    </div>
+      </form>
+
+      <p className="mt-8 text-center text-sm text-slate-500 dark:text-slate-400">
+        {isLogin ? t("auth.no_account") : t("auth.have_account")}{" "}
+        <button type="button" className="link" onClick={() => switchMode(isLogin ? "register" : "login")}>
+          {isLogin ? t("auth.create_account") : t("auth.sign_in")}
+        </button>
+      </p>
+
+      <Modal
+        open={resetOpen}
+        onClose={() => setResetOpen(false)}
+        title={t("auth.reset_title")}
+        description={t("auth.reset_hint")}
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setResetOpen(false)}>
+              {t("auth.cancel")}
+            </Button>
+            <Button type="submit" form="reset-form" loading={resetSending}>
+              {t("auth.reset_submit")}
+            </Button>
+          </>
+        }
+      >
+        <form id="reset-form" onSubmit={sendReset} noValidate>
+          <Field label={t("auth.email_label")} htmlFor="reset-email" error={resetError}>
+            <Input
+              id="reset-email"
+              type="email"
+              icon={LuMail}
+              value={resetEmail}
+              invalid={Boolean(resetError)}
+              onChange={(e) => {
+                setResetEmail(e.target.value);
+                setResetError("");
+              }}
+              placeholder="name@example.com"
+              autoFocus
+            />
+          </Field>
+        </form>
+      </Modal>
+    </AuthShell>
   );
 }

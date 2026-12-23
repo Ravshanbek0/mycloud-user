@@ -1,255 +1,217 @@
-import React, { useState, useEffect } from "react";
-import Dropdown from "components/dropdown";
-import { FiAlignJustify, FiSearch } from "react-icons/fi";
-import { Link } from "react-router-dom";
-import { RiMoonFill, RiSunFill } from "react-icons/ri";
-import avatar from "assets/img/avatars/avatar4.png";
-import axios from "axios";
-import { toast, ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
+import React, { useEffect, useRef, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import {
+  LuCheck,
+  LuChevronDown,
+  LuGlobe,
+  LuLogOut,
+  LuMenu,
+  LuMoon,
+  LuShoppingCart,
+  LuSun,
+  LuUser,
+  LuWallet,
+} from "react-icons/lu";
+import { authApi, formatMoney } from "service/api";
+import useTheme from "hooks/useTheme";
+import { Button, cn } from "components/ui";
+import { useShell } from "layouts/admin/ShellContext";
+import { findActiveItem } from "components/sidebar/navigation";
 
-const api = axios.create({
-  baseURL: "https://api-test.mycloud.uz",
-  headers: {
-    Accept: "application/json",
-    "Content-Type": "application/json",
-  },
-});
+// Til nomlari har doim o'z tilida yoziladi (foydalanuvchi o'z tilini tanib olishi uchun)
+export const LANGUAGES = [
+  { code: "uz", short: "UZ", name: "O‘zbekcha" },
+  { code: "ru", short: "RU", name: "Русский" },
+  { code: "en", short: "EN", name: "English" },
+];
 
-api.interceptors.request.use(
-  (config) => {
-    const token = localStorage.getItem("access_token");
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
-    return config;
-  },
-  (error) => Promise.reject(error)
-);
-
-const Navbar = (props) => {
-  const { onOpenSidenav, brandText } = props;
-  const [darkmode, setDarkmode] = useState(false);
-  const [userProfile, setUserProfile] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const { t, i18n } = useTranslation();
-
-  // Fetch user profile
+/** Tashqariga bosilganda yoki Esc bosilganda yopiladigan menyu. */
+const useDisclosure = () => {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
   useEffect(() => {
-    const fetchUserProfile = async () => {
-      setLoading(true);
-      try {
-        const response = await api.get("/users/user-profile/");
-        setUserProfile(response.data);
-        toast.success(t("profile_loading_success"), {
-          position: "top-right",
-          autoClose: 3000,
-        });
-      } catch (err) {
-        console.error("Foydalanuvchi ma'lumotlarini yuklashda xato:", err);
-        let errorMessage = t("profile_loading_error");
-        if (err.response) {
-          if (err.response.status === 401) {
-            try {
-              const refreshResponse = await api.post("/auth/token-refresh/", {
-                refresh: localStorage.getItem("refresh_token"),
-              });
-              localStorage.setItem("access_token", refreshResponse.data.access);
-              const retryResponse = await api.get("/users/user-profile/");
-              setUserProfile(retryResponse.data);
-              toast.success(t("profile_loading_success"), {
-                position: "top-right",
-                autoClose: 3000,
-              });
-            } catch (refreshErr) {
-              console.error("Refresh Token Xatosi:", refreshErr.response?.data || refreshErr.message);
-              errorMessage = t("session_expired");
-              localStorage.removeItem("access_token");
-              localStorage.removeItem("refresh_token");
-              window.location.href = "/auth/sign-in";
-            }
-          } else if (err.response.status === 403) {
-            errorMessage = t("no_permission");
-          } else if (err.response.status === 404) {
-            errorMessage = t("api_not_found");
-          } else {
-            errorMessage = err.response.data?.detail || t("server_error");
-          }
-        } else if (err.request) {
-          errorMessage = t("no_connection");
-        }
-        toast.error(errorMessage, {
-          position: "top-right",
-          autoClose: 5000,
-        });
-      } finally {
-        setLoading(false);
-      }
+    if (!open) return undefined;
+    const onDown = (e) => ref.current && !ref.current.contains(e.target) && setOpen(false);
+    const onKey = (e) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
     };
+  }, [open]);
+  return { open, setOpen, ref };
+};
 
-    fetchUserProfile();
-  }, [t]);
+const MenuPanel = ({ open, className, children }) =>
+  open ? (
+    <div className={cn("absolute right-0 top-full z-50 mt-2 origin-top-right animate-scale-in rounded-xl border border-slate-200 bg-white p-1.5 shadow-pop dark:border-slate-700 dark:bg-slate-900", className)}>
+      {children}
+    </div>
+  ) : null;
 
-  const getInitial = () => {
-    if (userProfile?.first_name) {
-      return userProfile.first_name.charAt(0).toUpperCase();
-    } else if (userProfile?.email) {
-      return userProfile.email.charAt(0).toUpperCase();
-    }
-    return "U";
-  };
+export const LanguageSwitcher = ({ className }) => {
+  const { t, i18n } = useTranslation();
+  const { open, setOpen, ref } = useDisclosure();
+  const current = LANGUAGES.find((l) => l.code === i18n.resolvedLanguage) || LANGUAGES[0];
+  return (
+    <div ref={ref} className={cn("relative", className)}>
+      <Button variant="ghost" size="sm" icon={LuGlobe} iconRight={LuChevronDown} onClick={() => setOpen((v) => !v)} aria-haspopup="menu" aria-expanded={open} aria-label={t("nav.language")}>
+        {current.short}
+      </Button>
+      <MenuPanel open={open} className="w-44">
+        {LANGUAGES.map((lang) => (
+          <button
+            key={lang.code}
+            type="button"
+            role="menuitemradio"
+            aria-checked={lang.code === current.code}
+            onClick={() => {
+              i18n.changeLanguage(lang.code);
+              document.documentElement.lang = lang.code;
+              setOpen(false);
+            }}
+            className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <span>
+              <span className="mr-2 inline-block w-6 text-xs font-semibold text-slate-400">{lang.short}</span>
+              {lang.name}
+            </span>
+            {lang.code === current.code && <LuCheck className="h-4 w-4 text-brand-600" />}
+          </button>
+        ))}
+      </MenuPanel>
+    </div>
+  );
+};
 
-  const changeLanguage = (lng) => {
-    i18n.changeLanguage(lng);
-  };
+export const ThemeToggle = () => {
+  const { t } = useTranslation();
+  const { theme, toggle } = useTheme();
+  const dark = theme === "dark";
+  const label = dark ? t("nav.theme_light") : t("nav.theme_dark");
+  return (
+    <Button variant="ghost" size="icon" onClick={toggle} aria-label={label} title={label}>
+      {dark ? <LuSun className="h-[18px] w-[18px]" /> : <LuMoon className="h-[18px] w-[18px]" />}
+    </Button>
+  );
+};
 
-  // Map current language to flag emoji
-  const getCurrentLanguageFlag = () => {
-    switch (i18n.language) {
-      case "uz":
-        return "🇺🇿";
-      case "en":
-        return "🇬🇧";
-      case "ru":
-        return "🇷🇺";
-      default:
-        return "🇺🇿"; // Fallback to Uzbek flag
-    }
-  };
+const Avatar = ({ user, size = "h-9 w-9" }) => {
+  const initial = (user?.first_name || user?.email || "?").charAt(0).toUpperCase();
+  return user?.avatar ? (
+    <img className={cn(size, "rounded-full object-cover")} src={user.avatar} alt="" />
+  ) : (
+    <span className={cn(size, "flex items-center justify-center rounded-full bg-gradient-to-br from-brand-500 to-logo text-sm font-semibold text-white")}>{initial}</span>
+  );
+};
+
+const UserMenu = () => {
+  const { t } = useTranslation();
+  const { user } = useShell();
+  const { open, setOpen, ref } = useDisclosure();
+  const fullName = [user?.first_name, user?.last_name].filter(Boolean).join(" ");
+  const itemCls = "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800";
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={t("nav.account_menu")}
+        className="flex items-center gap-2 rounded-full p-0.5 pr-2 transition hover:bg-slate-100 dark:hover:bg-slate-800"
+      >
+        <Avatar user={user} />
+        <LuChevronDown className="hidden h-4 w-4 text-slate-400 sm:block" />
+      </button>
+      <MenuPanel open={open} className="w-64">
+        <div className="flex items-center gap-3 px-3 py-2.5">
+          <Avatar user={user} size="h-10 w-10" />
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{fullName || t("nav.guest")}</p>
+            <p className="truncate text-xs text-slate-500 dark:text-slate-400">{user?.email}</p>
+          </div>
+        </div>
+        <div className="my-1 h-px bg-slate-100 dark:bg-slate-800" />
+        <Link to="/admin/profile" onClick={() => setOpen(false)} className={itemCls}>
+          <LuUser className="h-4 w-4 text-slate-400" />
+          {t("profile_settings")}
+        </Link>
+        <Link to="/admin/payments" onClick={() => setOpen(false)} className={itemCls}>
+          <LuWallet className="h-4 w-4 text-slate-400" />
+          {t("payments")}
+        </Link>
+        <div className="my-1 h-px bg-slate-100 dark:bg-slate-800" />
+        <button
+          type="button"
+          onClick={async () => {
+            await authApi.logout().catch(() => {});
+            window.location.href = "/auth/sign-in";
+          }}
+          className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-500/10"
+        >
+          <LuLogOut className="h-4 w-4" />
+          {t("logout")}
+        </button>
+      </MenuPanel>
+    </div>
+  );
+};
+
+const Navbar = ({ onOpenSidenav }) => {
+  const { t } = useTranslation();
+  const { pathname } = useLocation();
+  const { balance, cartCount } = useShell();
+  const active = findActiveItem(pathname);
 
   return (
-    <nav className="sticky top-4 z-40 flex flex-row flex-wrap items-center justify-between rounded-xl bg-white/10 p-2 backdrop-blur-xl dark:bg-[#0b14374d]">
-      <ToastContainer />
-      <div className="relative mt-[3px] flex h-[61px] w-full flex-grow items-center justify-between gap-4 rounded-full bg-white px-4 py-2 shadow-xl shadow-shadow-500 dark:!bg-navy-800 dark:shadow-none md:w-[400px] md:flex-grow-0 md:gap-2 xl:w-[420px] xl:gap-3">
-        <div className="flex h-full items-center rounded-full bg-lightPrimary text-navy-700 dark:bg-navy-900 dark:text-white w-[200px]">
-          <p className="pl-3 pr-2 text-xl">
-            <FiSearch className="h-4 w-4 text-gray-400 dark:text-white" />
-          </p>
-          <input
-            type="text"
-            placeholder={t("search_placeholder")}
-            className="block h-full w-full rounded-full bg-lightPrimary text-sm font-medium text-navy-700 outline-none placeholder:!text-gray-400 dark:bg-navy-900 dark:text-white dark:placeholder:!text-white"
-          />
-        </div>
-        <div className="flex items-center gap-2">
-          <span
-            className="flex cursor-pointer text-xl text-gray-600 dark:text-white xl:hidden"
-            onClick={onOpenSidenav}
+    <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/80 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-950/80">
+      <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 sm:px-6 lg:px-8">
+        <Button variant="ghost" size="icon" onClick={onOpenSidenav} className="-ml-2 lg:hidden" aria-label={t("nav.open_menu")}>
+          <LuMenu className="h-5 w-5" />
+        </Button>
+        <p className="truncate text-sm font-medium text-slate-500 dark:text-slate-400">
+          <span className="hidden sm:inline">{t("nav.cabinet")}</span>
+          {active && (
+            <>
+              <span className="mx-2 hidden text-slate-300 dark:text-slate-600 sm:inline">/</span>
+              <span className="text-slate-900 dark:text-white">{t(active.label)}</span>
+            </>
+          )}
+        </p>
+
+        <div className="ml-auto flex items-center gap-1 sm:gap-1.5">
+          {balance !== null && (
+            <Link
+              to="/admin/payments"
+              className="mr-1 hidden items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm transition hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-slate-600 md:flex"
+            >
+              <LuWallet className="h-4 w-4 text-slate-400" />
+              <span className="text-slate-500 dark:text-slate-400">{t("nav.balance")}</span>
+              <span className="tabular font-semibold text-slate-900 dark:text-white">{formatMoney(balance)}</span>
+            </Link>
+          )}
+          <LanguageSwitcher />
+          <ThemeToggle />
+          <Link
+            to="/admin/cart"
+            className="relative flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+            aria-label={t("cart")}
           >
-            <FiAlignJustify className="h-5 w-5" />
-          </span>
-          {/* Language Dropdown */}
-          <Dropdown
-            button={
-              <span className="text-xl text-gray-600 dark:text-white cursor-pointer">
-                {getCurrentLanguageFlag()}
+            <LuShoppingCart className="h-[18px] w-[18px]" />
+            {cartCount > 0 && (
+              <span className="tabular absolute -right-0.5 -top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-accent-500 px-1 text-[10px] font-bold text-white ring-2 ring-white dark:ring-slate-950">
+                {cartCount}
               </span>
-            }
-            animation="origin-[65%_0%] md:origin-top-right transition-all duration-300 ease-in-out"
-            children={
-              <div className="flex w-[140px] flex-col gap-2 rounded-xl bg-white p-3 shadow-lg dark:!bg-navy-700 dark:text-white dark:shadow-none">
-                <button
-                  onClick={() => changeLanguage("uz")}
-                  className="flex items-center gap-2 text-sm text-gray-800 dark:text-white hover:bg-gray-100 dark:hover:bg-navy-600 rounded-md px-2 py-1"
-                >
-                  <span>🇺🇿</span> {t("uzbek")}
-                </button>
-                <button
-                  onClick={() => changeLanguage("en")}
-                  className="flex items-center gap-2 text-sm text-gray-800 dark:text-white hover:bg-gray-100 dark:hover:bg-navy-600 rounded-md px-2 py-1"
-                >
-                  <span>🇬🇧</span> {t("english")}
-                </button>
-                <button
-                  onClick={() => changeLanguage("ru")}
-                  className="flex items-center gap-2 text-sm text-gray-800 dark:text-white hover:bg-gray-100 dark:hover:bg-navy-600 rounded-md px-2 py-1"
-                >
-                  <span>🇷🇺</span> {t("russian")}
-                </button>
-              </div>
-            }
-            classNames={"py-2 top-4 -left-[140px] w-max"}
-          />
-          {/* Dark Mode Toggle */}
-          <div
-            className="cursor-pointer text-gray-600"
-            onClick={() => {
-              if (darkmode) {
-                document.body.classList.remove("dark");
-                setDarkmode(false);
-              } else {
-                document.body.classList.add("dark");
-                setDarkmode(true);
-              }
-            }}
-          >
-            {darkmode ? (
-              <RiSunFill className="h-5 w-5 text-gray-600 dark:text-white" />
-            ) : (
-              <RiMoonFill className="h-5 w-5 text-gray-600 dark:text-white" />
             )}
-          </div>
-          {/* Profile Dropdown */}
-          <Dropdown
-            button={
-              userProfile?.avatar ? (
-                <img
-                  className="h-10 w-10 rounded-full object-cover"
-                  src={userProfile.avatar}
-                  alt={userProfile?.first_name || t("greeting", { name: "Foydalanuvchi" })}
-                />
-              ) : (
-                <div className="h-10 w-10 rounded-full bg-blue-500 flex items-center justify-center text-white font-bold text-lg">
-                  {getInitial()}
-                </div>
-              )
-            }
-            children={
-              <div className="flex w-56 flex-col justify-start rounded-xl bg-white shadow-lg dark:!bg-navy-700 dark:text-white dark:shadow-none">
-                <div className="p-4">
-                  <div className="flex items-center gap-2">
-                    <p className="text-sm font-bold text-navy-700 dark:text-white">
-                      {t("greeting", { name: userProfile?.first_name || "Foydalanuvchi" })}
-                    </p>
-                  </div>
-                  <p className="text-xs text-gray-600 dark:text-gray-400">
-                    {userProfile?.email || "email@example.com"}
-                  </p>
-                </div>
-                <div className="h-px w-full bg-gray-200 dark:bg-white/20" />
-                <div className="flex flex-col p-4">
-                  <Link
-                    to="/admin/profile"
-                    className="text-sm text-gray-800 dark:text-white hover:bg-gray-100 dark:hover:bg-navy-600 rounded-md px-2 py-1"
-                  >
-                    {t("profile_settings")}
-                  </Link>
-                  <a
-                    href="#"
-                    className="mt-2 text-sm text-gray-800 dark:text-white hover:bg-gray-100 dark:hover:bg-navy-600 rounded-md px-2 py-1"
-                  >
-                    {t("newsletter_settings")}
-                  </a>
-                  <a
-                    href="#"
-                    className="mt-2 text-sm font-medium text-red-500 hover:bg-red-100 hover:text-red-600 rounded-md px-2 py-1 transition duration-150 ease-out"
-                    onClick={() => {
-                      localStorage.removeItem("access_token");
-                      localStorage.removeItem("refresh_token");
-                      window.location.href = "/auth/sign-in";
-                    }}
-                  >
-                    {t("logout")}
-                  </a>
-                </div>
-              </div>
-            }
-            classNames={"py-2 top-8 -left-[180px] w-max"}
-          />
+          </Link>
+          <div className="mx-1 hidden h-6 w-px bg-slate-200 dark:bg-slate-800 sm:block" />
+          <UserMenu />
         </div>
       </div>
-    </nav>
+    </header>
   );
 };
 

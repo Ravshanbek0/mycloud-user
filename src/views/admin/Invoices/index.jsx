@@ -1,209 +1,270 @@
-import { useState } from 'react';
-import { FaRegClock, FaShoppingCart, FaFileInvoice } from 'react-icons/fa';
-import { IoCheckmarkDoneCircleOutline } from 'react-icons/io5';
+import React, { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { useTranslation } from "react-i18next";
+import { LuCheckCircle2, LuChevronDown, LuClock, LuCreditCard, LuFileText, LuLandmark, LuReceipt, LuWallet } from "react-icons/lu";
+import PaymentResultNotice from "components/payment/PaymentResultNotice";
+import { Alert, Button, Card, ChoiceCard, cn, DetailRow, EmptyState, Modal, PageHeader, Skeleton, StatCard, StatusBadge, Tabs } from "components/ui";
+import { useShell } from "layouts/admin/ShellContext";
+import { billingApi, formatDate, formatMoney, getErrorMessage, listFrom } from "service/api";
 
-const InvoicePage = () => {
-  const [activeTab, setActiveTab] = useState('unpaid');
-  
-  // Sample invoice data
-  const invoices = {
-    unpaid: [
-      {
-        id: 'INV-2023-002',
-        title: 'Domain Renewal - example.com',
-        invoiceDate: '2023-10-20',
-        dueDate: '2023-11-20',
-        total: 14.99,
-        status: 'unpaid',
-        items: [
-          { name: 'Domain Renewal - example.com', price: 14.99 }
-        ]
+const PAY_METHODS = [
+  { value: "balance", icon: LuWallet },
+  { value: "click", icon: LuCreditCard },
+  { value: "payme", icon: LuCreditCard },
+  { value: "bank_transaction", icon: LuLandmark },
+];
+const ONLINE_METHODS = ["click", "payme"];
+
+/** To'lov oynasi: usul tanlash, balans yetarliligini tekshirish, bank rekvizitlari. */
+const PayModal = ({ invoice, balance, paymentDemo, onClose, onPaid }) => {
+  const { t } = useTranslation();
+  const [method, setMethod] = useState("balance");
+  const [paying, setPaying] = useState(false);
+  const [result, setResult] = useState(null); // { type, text, requisites? }
+  const notEnough = method === "balance" && balance !== null && Number(balance) < Number(invoice?.total || 0);
+
+  useEffect(() => {
+    setMethod(balance !== null && Number(balance) >= Number(invoice?.total || 0) ? "balance" : "click");
+    setResult(null);
+  }, [invoice, balance]);
+
+  const pay = async () => {
+    setPaying(true);
+    setResult(null);
+    try {
+      const { data } = await billingApi.payInvoice(invoice.id, method);
+      if (data.redirect_url) {
+        window.location.assign(data.redirect_url); // Click/Payme (yoki demo) to'lov sahifasi
+        return;
       }
-    ],
-    paid: [
-      
-    ]
-  };
-
-  const renderInvoiceCard = (invoice) => {
-    return (
-      <div key={invoice.id} className="bg-white dark:bg-[#1A2B5F] rounded-lg shadow-md p-6 mb-6 border border-gray-200 dark:border-gray-700">
-        {/* Invoice Header */}
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 pb-4 border-b border-gray-200 dark:border-gray-700">
-          <div>
-            <h3 className="text-lg font-semibold text-gray-900 dark:text-white">{invoice.title}</h3>
-            <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">Invoice ID: {invoice.id}</p>
-          </div>
-          <div className={`px-3 py-1 rounded-full text-sm font-medium mt-3 sm:mt-0 ${
-            invoice.status === 'paid' 
-              ? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200' 
-              : 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200'
-          }`}>
-            {invoice.status === 'paid' ? 'Paid' : 'Unpaid'}
-          </div>
-        </div>
-
-        {/* Invoice Items - Styled like a shopping cart */}
-        <div className="mb-4">
-          <h4 className="text-md font-medium text-gray-700 dark:text-gray-300 mb-3">Items</h4>
-          <div className="space-y-3">
-            {invoice.items.map((item, index) => (
-              <div key={index} className="flex justify-between items-center py-2 border-b border-gray-100 dark:border-gray-800">
-                <div className="flex items-center">
-                  <div className="w-8 h-8 rounded-md bg-blue-100 dark:bg-blue-900 flex items-center justify-center mr-3">
-                    <FaShoppingCart className="text-blue-600 dark:text-blue-400" size={14} />
-                  </div>
-                  <span className="text-gray-700 dark:text-gray-300">{item.name}</span>
-                </div>
-                <span className="text-gray-900 dark:text-white font-medium">${item.price.toFixed(2)}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Invoice Dates and Total */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-6 pt-4 border-t border-gray-200 dark:border-gray-700">
-          <div>
-            <p className="text-sm text-gray-500 dark:text-gray-400">Invoice Date</p>
-            <p className="text-gray-900 dark:text-white">{invoice.invoiceDate}</p>
-          </div>
-          <div>
-            <p className="text-sm text-gray-500 dark:text-gray-400">
-              {invoice.status === 'paid' ? 'Paid Date' : 'Due Date'}
-            </p>
-            <p className="text-gray-900 dark:text-white">
-              {invoice.status === 'paid' ? invoice.paidDate : invoice.dueDate}
-            </p>
-          </div>
-        </div>
-
-        {/* Total and Actions */}
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mt-6 pt-4 border-t border-gray-200 dark:border-gray-700">
-          <div className="mb-4 sm:mb-0">
-            <p className="text-sm text-gray-500 dark:text-gray-400">Total Amount</p>
-            <p className="text-2xl font-bold text-gray-900 dark:text-white">${invoice.total.toFixed(2)}</p>
-          </div>
-          
-          <div className="flex space-x-3">
-            <button className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-md transition-colors text-sm font-medium">
-              View Details
-            </button>
-            {invoice.status === 'unpaid' && (
-              <button className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-md transition-colors text-sm font-medium">
-                Pay Now
-              </button>
-            )}
-            <button className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 dark:bg-gray-700 dark:hover:bg-gray-600 dark:text-gray-200 rounded-md transition-colors text-sm font-medium">
-              Download
-            </button>
-          </div>
-        </div>
-      </div>
-    );
+      if (method === "bank_transaction") {
+        setResult({ type: "info", text: data.detail, requisites: data });
+        return;
+      }
+      onPaid();
+    } catch (err) {
+      setResult({ type: "danger", text: getErrorMessage(err) });
+    } finally {
+      setPaying(false);
+    }
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-[#0B1538] py-8 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-4xl mx-auto">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-8">
-          <div>
-            <h1 className="text-3xl font-bold text-gray-900 dark:text-white flex items-center">
-              <FaFileInvoice className="mr-3 text-blue-600" />
-              My Invoices
-            </h1>
-            <p className="mt-2 text-gray-600 dark:text-gray-400">
-              All of your invoices can be found here. Filter by status using the tabs below.
-            </p>
+    <Modal
+      open={Boolean(invoice)}
+      onClose={onClose}
+      title={t("invoices_page.pay_now")}
+      description={invoice ? `${invoice.number} · ${t("invoices_page.order")} #${invoice.order_number}` : ""}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>{t("auth.cancel")}</Button>
+          {!result?.requisites && (
+            <Button onClick={pay} loading={paying} disabled={notEnough}>
+              {t("invoices_page.pay_button", { amount: formatMoney(invoice?.total || 0) })}
+            </Button>
+          )}
+        </>
+      }
+    >
+      {invoice && (
+        <div className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            {PAY_METHODS.map(({ value, icon }) => (
+              <ChoiceCard
+                key={value}
+                selected={method === value}
+                onClick={() => {
+                  setMethod(value);
+                  setResult(null);
+                }}
+                icon={icon}
+                title={t(`pay_method.${value}`)}
+                description={value === "balance" && balance !== null ? formatMoney(balance) : t(`cart_page.method_${value}`)}
+              />
+            ))}
           </div>
-        </div>
-
-        {/* Tabs */}
-        <div className="bg-white dark:bg-[#111C44] rounded-xl shadow-sm overflow-hidden mb-8">
-          <div className="border-b border-gray-200 dark:border-gray-700">
-            <nav className="flex -mb-px">
-              <button
-                onClick={() => setActiveTab('unpaid')}
-                className={`flex items-center py-4 px-6 text-sm font-medium border-b-2 ${
-                  activeTab === 'unpaid'
-                    ? 'border-red-500 text-red-600 dark:text-red-400'
-                    : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 dark:text-gray-400 dark:hover:text-gray-300'
-                }`}
-              >
-                <FaRegClock className="mr-2" />
-                Unpaid Invoices
-                <span className="ml-2 bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200 text-xs font-medium px-2.5 py-0.5 rounded-full">
-                  {invoices.unpaid.length}
-                </span>
-              </button>
-              <button
-                onClick={() => setActiveTab('paid')}
-                className={`flex items-center py-4 px-6 text-sm font-medium border-b-2 ${
-                  activeTab === 'paid'
-                    ? 'border-green-500 text-green-600 dark:text-green-400'
-                    : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 dark:text-gray-400 dark:hover:text-gray-300'
-                }`}
-              >
-                <IoCheckmarkDoneCircleOutline className="mr-2" />
-                Paid Invoices
-                <span className="ml-2 bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200 text-xs font-medium px-2.5 py-0.5 rounded-full">
-                  {invoices.paid.length}
-                </span>
-              </button>
-            </nav>
-          </div>
-          
-          <div className="p-6">
-            {/* Summary Stats */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
-              <div className="bg-blue-50 dark:bg-blue-900/30 p-4 rounded-lg">
-                <p className="text-sm text-blue-800 dark:text-blue-200">Total Invoices</p>
-                <p className="text-2xl font-bold text-blue-900 dark:text-blue-100">
-                  {invoices.unpaid.length + invoices.paid.length}
-                </p>
-              </div>
-              <div className="bg-red-50 dark:bg-red-900/30 p-4 rounded-lg">
-                <p className="text-sm text-red-800 dark:text-red-200">Total Unpaid</p>
-                <p className="text-2xl font-bold text-red-900 dark:text-red-100">
-                  ${invoices.unpaid.reduce((sum, inv) => sum + inv.total, 0).toFixed(2)}
-                </p>
-              </div>
-              <div className="bg-green-50 dark:bg-green-900/30 p-4 rounded-lg">
-                <p className="text-sm text-green-800 dark:text-green-200">Total Paid</p>
-                <p className="text-2xl font-bold text-green-900 dark:text-green-100">
-                  ${invoices.paid.reduce((sum, inv) => sum + inv.total, 0).toFixed(2)}
-                </p>
-              </div>
-            </div>
-
-            {/* Invoices List */}
-            <div>
-              <h2 className="text-xl font-semibold text-gray-900 dark:text-white mb-4">
-                {activeTab === 'unpaid' ? 'Unpaid Invoices' : 'Paid Invoices'}
-              </h2>
-              
-              {invoices[activeTab].length > 0 ? (
-                <div>
-                  {invoices[activeTab].map(renderInvoiceCard)}
-                </div>
-              ) : (
-                <div className="text-center py-12">
-                  <div className="mx-auto w-24 h-24 bg-gray-100 dark:bg-gray-800 rounded-full flex items-center justify-center mb-4">
-                    <FaFileInvoice className="text-gray-400 dark:text-gray-500 text-3xl" />
-                  </div>
-                  <h3 className="text-lg font-medium text-gray-900 dark:text-white mb-2">
-                    No {activeTab} invoices
-                  </h3>
-                  <p className="text-gray-500 dark:text-gray-400">
-                    You don't have any {activeTab} invoices at the moment.
-                  </p>
-                </div>
+          {notEnough && (
+            <Alert tone="warning" action={<Button to="/admin/payments" size="sm" variant="secondary" className="shrink-0">{t("invoices_page.top_up_balance")}</Button>}>
+              {t("cart_page.balance_short", { amount: formatMoney(Number(invoice.total) - Number(balance)) })}
+            </Alert>
+          )}
+          {paymentDemo && ONLINE_METHODS.includes(method) && <Alert tone="info">{t("payment_demo_note")}</Alert>}
+          {result && (
+            <Alert tone={result.type}>
+              <p>{result.text}</p>
+              {result.requisites && (
+                <dl className="mt-3 space-y-1">
+                  <p className="whitespace-pre-line">{result.requisites.requisites}</p>
+                  <p>{t("invoices_page.payment_purpose")}: <b>{result.requisites.payment_purpose}</b></p>
+                  <p>{t("invoices_page.amount")}: <b>{formatMoney(result.requisites.amount)}</b></p>
+                </dl>
               )}
-            </div>
-          </div>
+            </Alert>
+          )}
+        </div>
+      )}
+    </Modal>
+  );
+};
+
+const InvoiceRow = ({ invoice, onPay }) => {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const unpaid = invoice.status === "unpaid";
+  const overdue = unpaid && invoice.due_date && new Date(invoice.due_date) < new Date();
+
+  return (
+    <li>
+      <div className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:gap-4 sm:px-6">
+        <button type="button" onClick={() => setOpen((v) => !v)} className="flex min-w-0 flex-1 items-center gap-4 text-left" aria-expanded={open}>
+          <span className={cn("flex h-11 w-11 shrink-0 items-center justify-center rounded-xl", unpaid ? "bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400" : "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400")}>
+            <LuFileText className="h-5 w-5" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-semibold text-slate-900 dark:text-white">{invoice.number}</span>
+            <span className="tabular block text-xs text-slate-500 dark:text-slate-400">
+              {t("invoices_page.order")} #{invoice.order_number} · {formatDate(invoice.invoice_date)}
+            </span>
+          </span>
+          <span className="hidden text-right md:block">
+            <span className="block text-xs text-slate-500 dark:text-slate-400">{unpaid ? t("invoices_page.due_date") : t("invoices_page.paid_date")}</span>
+            <span className={cn("tabular block text-sm", overdue ? "font-medium text-red-600 dark:text-red-400" : "text-slate-700 dark:text-slate-200")}>
+              {formatDate(unpaid ? invoice.due_date : invoice.paid_at)}
+            </span>
+          </span>
+          <LuChevronDown className={cn("h-4 w-4 shrink-0 text-slate-400 transition-transform", open && "rotate-180")} />
+        </button>
+        <div className="flex items-center justify-between gap-4 sm:justify-end">
+          <StatusBadge status={invoice.status} kind="invoice" />
+          <span className="tabular w-36 text-right font-semibold text-slate-900 dark:text-white">{formatMoney(invoice.total)}</span>
+          {unpaid ? (
+            <Button size="sm" onClick={() => onPay(invoice)}>{t("invoices_page.pay_now")}</Button>
+          ) : (
+            <span className="hidden w-[84px] sm:block" />
+          )}
         </div>
       </div>
-    </div>
+      {open && (
+        <div className="animate-fade-in border-t border-slate-100 bg-slate-50/60 px-5 py-3 dark:border-slate-800 dark:bg-slate-800/20 sm:px-6">
+          <dl className="divide-y divide-slate-200/70 dark:divide-slate-800">
+            {invoice.items.map((item) => (
+              <DetailRow
+                key={item.id}
+                label={
+                  <Link to={`/admin/order-services/${item.id}`} className="hover:text-brand-600 dark:hover:text-brand-300">
+                    {item.plan?.tariff_name} · {t("duration_period", { count: item.plan?.period_months || 1 })}
+                  </Link>
+                }
+              >
+                {formatMoney(item.total_cost)}
+              </DetailRow>
+            ))}
+            {Number(invoice.discount) > 0 && (
+              <DetailRow label={t("invoices_page.discount")}>
+                <span className="text-emerald-600 dark:text-emerald-400">−{formatMoney(invoice.discount)}</span>
+              </DetailRow>
+            )}
+          </dl>
+        </div>
+      )}
+    </li>
+  );
+};
+
+const InvoicePage = () => {
+  const { t } = useTranslation();
+  const { refresh } = useShell();
+  const [tab, setTab] = useState("unpaid");
+  const [all, setAll] = useState([]);
+  const [balance, setBalance] = useState(null);
+  const [paymentDemo, setPaymentDemo] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [paying, setPaying] = useState(null);
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      const [invoicesRes, summaryRes] = await Promise.all([billingApi.invoices(), billingApi.summary().catch(() => ({ data: null }))]);
+      const list = listFrom(invoicesRes.data);
+      setAll(list);
+      // To'lanmagan bo'lmasa, bo'sh tab o'rniga to'langanlarni ochamiz
+      setTab((current) => (current === "unpaid" && !list.some((i) => i.status === "unpaid") && list.length ? "paid" : current));
+      setBalance(summaryRes.data ? summaryRes.data.balance : null);
+      setPaymentDemo(Boolean(summaryRes.data?.payment_demo));
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const unpaid = all.filter((i) => i.status === "unpaid");
+  const paid = all.filter((i) => i.status === "paid");
+  const sum = (list) => list.reduce((total, inv) => total + Number(inv.total || 0), 0);
+  const visible = tab === "all" ? all : tab === "unpaid" ? unpaid : paid;
+
+  return (
+    <>
+      <PageHeader title={t("invoices_page.title")} description={t("invoices_page.subtitle")} />
+      <PaymentResultNotice />
+      {error && <Alert tone="danger" className="mb-6">{error}</Alert>}
+
+      <div className="mb-6 grid gap-4 sm:grid-cols-3">
+        <StatCard label={t("invoices_page.total_unpaid")} value={formatMoney(sum(unpaid))} icon={LuClock} tone="amber" footer={`${unpaid.length} ${t("invoices_page.tab_unpaid").toLowerCase()}`} />
+        <StatCard label={t("invoices_page.total_paid")} value={formatMoney(sum(paid))} icon={LuCheckCircle2} tone="green" footer={`${paid.length} ${t("invoices_page.tab_paid").toLowerCase()}`} />
+        <StatCard label={t("invoices_page.total_invoices")} value={all.length} icon={LuReceipt} />
+      </div>
+
+      <Card>
+        <div className="border-b border-slate-100 px-5 py-3 dark:border-slate-800 sm:px-6">
+          <Tabs
+            value={tab}
+            onChange={setTab}
+            tabs={[
+              { value: "unpaid", label: t("invoices_page.tab_unpaid"), count: unpaid.length },
+              { value: "paid", label: t("invoices_page.tab_paid"), count: paid.length },
+              { value: "all", label: t("all_statuses"), count: all.length },
+            ]}
+          />
+        </div>
+        {loading ? (
+          <div className="space-y-3 p-6">
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="h-14" />
+            ))}
+          </div>
+        ) : visible.length ? (
+          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+            {visible.map((invoice) => (
+              <InvoiceRow key={invoice.id} invoice={invoice} onPay={setPaying} />
+            ))}
+          </ul>
+        ) : (
+          <EmptyState
+            icon={tab === "unpaid" ? LuCheckCircle2 : LuReceipt}
+            title={t(`invoices_page.empty_${tab === "all" ? "paid" : tab}_title`)}
+            text={t(`invoices_page.empty_${tab === "all" ? "paid" : tab}_text`)}
+          />
+        )}
+      </Card>
+
+      <PayModal
+        invoice={paying}
+        balance={balance}
+        paymentDemo={paymentDemo}
+        onClose={() => setPaying(null)}
+        onPaid={() => {
+          setPaying(null);
+          load();
+          refresh();
+        }}
+      />
+    </>
   );
 };
 

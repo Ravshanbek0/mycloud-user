@@ -1,52 +1,18 @@
+import React from "react";
+import { useTranslation } from "react-i18next";
+import FooterLinks from "./FooterLinks";
+
 const Footer = () => {
+  const { t } = useTranslation();
   return (
-    <div className="flex w-full flex-col items-center justify-between px-1 pb-8 pt-3 lg:px-8 xl:flex-row">
-      <h5 className="mb-4 text-center text-sm font-medium text-gray-600 sm:!mb-0 md:text-lg">
-        <p className="mb-4 text-center text-sm text-gray-600 sm:!mb-0 md:text-base">
-          ©{1900 + new Date().getYear()} Ravshanbek0 UI. All Rights Reserved.
+    <footer className="border-t border-slate-200/80 dark:border-slate-800">
+      <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 px-4 py-5 text-sm text-slate-500 dark:text-slate-400 sm:flex-row sm:px-6 lg:px-8">
+        <p>
+          © {new Date().getFullYear()} MyCloud. {t("footer_links.rights")}
         </p>
-      </h5>
-      <div>
-        <ul className="flex flex-wrap items-center gap-3 sm:flex-nowrap md:gap-10">
-          <li>
-            <a
-              target="blank"
-              href="rnabijonov66@gmail.com"
-              className="text-base font-medium text-gray-600 hover:text-gray-600"
-            >
-              Support
-            </a>
-          </li>
-          <li>
-            <a
-              target="blank"
-              href="https://planoraup.uz"
-              className="text-base font-medium text-gray-600 hover:text-gray-600"
-            >
-              License
-            </a>
-          </li>
-          <li>
-            <a
-              target="blank"
-              href="https://planoraup.uz"
-              className="text-base font-medium text-gray-600 hover:text-gray-600"
-            >
-              Terms of Use
-            </a>
-          </li>
-          <li>
-            <a
-              target="blank"
-              href="https://planoraup.uz"
-              className="text-base font-medium text-gray-600 hover:text-gray-600"
-            >
-              Blog
-            </a>
-          </li>
-        </ul>
+        <FooterLinks supportHref="/admin/support/help" />
       </div>
-    </div>
+    </footer>
   );
 };
 

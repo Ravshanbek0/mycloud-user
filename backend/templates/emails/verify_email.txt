@@ -1,0 +1,12 @@
+{% autoescape off %}
+Assalomu alaykum, {{ user.first_name }}!
+
+MyCloud'da ro'yxatdan o'tganingiz uchun rahmat. Email manzilingizni tasdiqlash uchun quyidagi havolani oching:
+
+{{ link }}
+
+Agar siz ro'yxatdan o'tmagan bo'lsangiz, ushbu xabarni e'tiborsiz qoldiring.
+
+Hurmat bilan,
+MyCloud jamoasi — https://mycloud.uz
+{% endautoescape %}

@@ -1,18 +1,20 @@
 import React, { useEffect, useState } from "react";
-import {
-  Routes,
-  Route,
-  Navigate,
-  useLocation,
-  useSearchParams,
-} from "react-router-dom";
-import RtlLayout from "layouts/rtl";
+import { Navigate, Route, Routes, useLocation, useSearchParams } from "react-router-dom";
+import { ToastContainer } from "react-toastify";
+import "react-toastify/dist/ReactToastify.css";
+import { LuArrowLeft, LuLink2Off, LuLoader2, LuMailCheck, LuMailWarning } from "react-icons/lu";
+import AuthShell from "layouts/auth/AuthShell";
+import { Alert, Button } from "components/ui";
+import useTheme from "hooks/useTheme";
 import AdminLayout from "layouts/admin";
 import AuthLayout from "layouts/auth";
+import { useTranslation } from "react-i18next";
 import routes from "./routes";
+import DemoPay from "views/demo-pay";
+import { authApi, getErrorMessage, isAuthenticated as hasSession } from "service/api";
 
 const ProtectedRoute = ({ children }) => {
-  const isAuthenticated = !!localStorage.getItem("access_token");
+  const isAuthenticated = hasSession();
   const location = useLocation();
 
   if (!isAuthenticated) {
@@ -21,160 +23,117 @@ const ProtectedRoute = ({ children }) => {
   return children;
 };
 
+/** Holat ekrani (email tasdiqlash, xato): ikonka, sarlavha, matn va harakatlar. */
+const StatusScreen = ({ icon: Icon, tone = "brand", title, text, children }) => {
+  const tones = {
+    brand: "bg-brand-50 text-brand-600 ring-brand-50/50 dark:bg-brand-500/10 dark:text-brand-300 dark:ring-brand-500/5",
+    green: "bg-emerald-50 text-emerald-600 ring-emerald-50/50 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/5",
+    red: "bg-red-50 text-red-600 ring-red-50/50 dark:bg-red-500/10 dark:text-red-300 dark:ring-red-500/5",
+  };
+  return (
+    <AuthShell>
+      <div className="text-center">
+        <span className={`mx-auto mb-6 flex h-14 w-14 items-center justify-center rounded-2xl ring-8 ${tones[tone]}`}>
+          <Icon className="h-7 w-7" />
+        </span>
+        <h1 className="text-2xl font-semibold">{title}</h1>
+        {text && <p className="mt-2 text-slate-500 dark:text-slate-400">{text}</p>}
+        <div className="mt-8 space-y-3">{children}</div>
+      </div>
+    </AuthShell>
+  );
+};
+
 const ConfirmationPage = () => {
+  const { t } = useTranslation();
   const [searchParams] = useSearchParams();
   const email = searchParams.get("email");
   const uid = searchParams.get("uid");
   const token = searchParams.get("token");
-  const [loading, setLoading] = useState(true);
+  const [state, setState] = useState("loading"); // loading | done | error
   const [error, setError] = useState(null);
-  const [resendSuccess, setResendSuccess] = useState(null);
+  const [resend, setResend] = useState({ sending: false, done: false, error: null });
 
   useEffect(() => {
-    const verifyEmail = async () => {
-      if (!uid || !token) {
-        setError("Invalid confirmation link: Missing UID or token");
-        setLoading(false);
-        return;
-      }
-
-      try {
-        const response = await fetch(
-          "https://api-test.mycloud.uz/users/verify-email",
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({ uid, token }),
-          }
-        );
-
-        if (!response.ok) {
-          const errorData = await response.json();
-          throw new Error(errorData.detail || "Email verification failed");
-        }
-
-        setLoading(false);
-      } catch (err) {
-        setError(err.message);
-        setLoading(false);
-      }
-    };
-
-    verifyEmail();
-  }, [uid, token]);
+    if (!uid || !token) {
+      setError(t("confirm_email.invalid_link"));
+      setState("error");
+      return;
+    }
+    authApi
+      .verifyEmail(uid, token)
+      .then(() => setState("done"))
+      .catch((err) => {
+        setError(getErrorMessage(err, t("confirm_email.failed")));
+        setState("error");
+      });
+  }, [uid, token, t]);
 
   const resendVerificationEmail = async () => {
     if (!email) {
-      setError("Email address is missing");
+      setResend({ sending: false, done: false, error: t("confirm_email.missing_email") });
       return;
     }
-
+    setResend({ sending: true, done: false, error: null });
     try {
-      const response = await fetch(
-        "https://api-test.mycloud.uz/users/resend-verification",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ email }),
-        }
-      );
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.detail || "Failed to resend verification email");
-      }
-
-      setResendSuccess("New verification email sent!");
-      setError(null);
+      await authApi.resendVerification(email);
+      setResend({ sending: false, done: true, error: null });
     } catch (err) {
-      setError(err.message);
-      setResendSuccess(null);
+      setResend({ sending: false, done: false, error: getErrorMessage(err, t("confirm_email.resend_failed")) });
     }
   };
 
-  if (loading) {
+  if (state === "loading") {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-white">
-        <div className="w-full max-w-md text-center">
-          <p className="text-gray-600">Verifying your email...</p>
-        </div>
-      </div>
+      <StatusScreen icon={LuLoader2} title={t("confirm_email.verifying")}>
+        <span className="sr-only">{t("confirm_email.verifying")}</span>
+      </StatusScreen>
     );
   }
 
-  if (error) {
+  if (state === "error") {
     return (
-      <div className="min-h-screen bg-white flex items-center justify-center">
-        <div className="text-center w-full max-w-md">
-          <h1 className="text-2xl font-bold text-red-600 mb-4">Error</h1>
-          <p className="text-gray-600 mb-4">{error}</p>
-          <button
-            onClick={resendVerificationEmail}
-            className="inline-block bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700"
-          >
-            Resend verification email
-          </button>
-          {resendSuccess && (
-            <p className="text-green-600 mt-4">{resendSuccess}</p>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex min-h-screen items-center justify-center bg-white">
-      <div className="w-full max-w-md text-center">
-        <div className="mb-4 flex justify-center">
-          <span className="mr-2 rounded bg-green-100 px-2.5 py-0.5 text-xs font-semibold text-green-800">
-            ✓
-          </span>
-        </div>
-        <h1 className="text-2xl font-bold text-gray-900 mb-4">
-          Great! Now confirm your email address.
-        </h1>
-        <p className="text-gray-600 mb-4">
-          We've sent an email to {email || "your email"}. Click the button inside
-          to confirm your email.
-        </p>
-        <button
-          onClick={resendVerificationEmail}
-          className="inline-block bg-gray-200 text-blue-600 px-4 py-2 rounded hover:bg-gray-300"
-        >
-          Click here if you didn't get the email...
-        </button>
-        {resendSuccess && (
-          <p className="text-green-600 mt-4">{resendSuccess}</p>
+      <StatusScreen icon={LuMailWarning} tone="red" title={t("confirm_email.error_title")} text={error}>
+        {resend.done && <Alert tone="success">{t("confirm_email.resent")}</Alert>}
+        {resend.error && <Alert tone="danger">{resend.error}</Alert>}
+        {email && !resend.done && (
+          <Button size="lg" block loading={resend.sending} onClick={resendVerificationEmail}>
+            {t("confirm_email.resend")}
+          </Button>
         )}
-      </div>
-    </div>
+        <Button to="/auth/sign-in" variant="ghost" block icon={LuArrowLeft}>
+          {t("confirm_email.to_sign_in")}
+        </Button>
+      </StatusScreen>
+    );
+  }
+
+  const signedIn = hasSession();
+  return (
+    <StatusScreen icon={LuMailCheck} tone="green" title={t("confirm_email.done_title")} text={t("confirm_email.done_text")}>
+      <Button to={signedIn ? "/admin/default" : "/auth/sign-in"} size="lg" block>
+        {signedIn ? t("confirm_email.to_cabinet") : t("confirm_email.to_sign_in")}
+      </Button>
+    </StatusScreen>
   );
 };
 
-const ErrorPage = () => (
-  <div className="flex min-h-screen items-center justify-center bg-gray-900">
-    <div className="w-full max-w-md rounded-lg bg-gray-800 p-6 text-center text-white shadow-lg">
-      <h1 className="mb-4 text-3xl font-bold">An error has occurred.</h1>
-      <p className="mb-4 text-gray-400">Invalid email confirmation link</p>
-      <div className="mb-4 flex justify-center space-x-4">
-        <button className="rounded bg-blue-600 px-4 py-2 text-white hover:bg-blue-700">
-          Show original message
-        </button>
-        <button className="rounded bg-blue-600 px-4 py-2 text-white hover:bg-blue-700">
-          View the FOSSBilling documentation
-        </button>
-      </div>
-      <p className="text-sm text-gray-500">Powered by FOSSBilling</p>
-    </div>
-  </div>
-);
+const ErrorPage = () => {
+  const { t } = useTranslation();
+  return (
+    <StatusScreen icon={LuLink2Off} tone="red" title={t("error_page.title")} text={t("error_page.invalid_link")}>
+      <Button to="/auth/sign-in" size="lg" block>
+        {t("error_page.to_sign_in")}
+      </Button>
+    </StatusScreen>
+  );
+};
 
 const App = () => {
+  const { theme } = useTheme();
   return (
+    <>
+    <ToastContainer position="top-right" autoClose={4000} newestOnTop theme={theme === "dark" ? "dark" : "light"} />
     <Routes>
       <Route path="/" element={<Navigate to="/auth/sign-in" replace />} />
       <Route path="auth/*" element={<AuthLayout />}>
@@ -199,23 +158,18 @@ const App = () => {
           ))}
       </Route>
       <Route
-        path="rtl/*"
+        path="/demo-pay"
         element={
           <ProtectedRoute>
-            <RtlLayout />
+            <DemoPay />
           </ProtectedRoute>
         }
-      >
-        {routes
-          .filter((route) => route.layout === "/rtl")
-          .map((route, index) => (
-            <Route key={index} path={route.path} element={route.component} />
-          ))}
-      </Route>
+      />
       <Route path="/auth/confirm-email" element={<ConfirmationPage />} />
       <Route path="/auth/error" element={<ErrorPage />} />
       <Route path="*" element={<Navigate to="/auth/sign-in" replace />} />
     </Routes>
+    </>
   );
 };
 

@@ -1,115 +1,54 @@
-import React from "react";
-import { Routes, Route, Navigate, useLocation } from "react-router-dom";
+import React, { useEffect, useState } from "react";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import Navbar from "components/navbar";
 import Sidebar from "components/sidebar";
 import Footer from "components/footer/Footer";
 import routes from "routes.js";
-import EmailDetail from "views/admin/email/EmailDetail";
-import EmailConfirmation from "views/admin/email/EmailConfirmation";
+import NotFoundPage from "views/admin/NotFoundPage";
+import { ShellProvider, useShell } from "./ShellContext";
 
-export default function Admin(props) {
-  const { ...rest } = props;
-  const location = useLocation();
-  const [open, setOpen] = React.useState(true);
-  const [currentRoute, setCurrentRoute] = React.useState("Main Dashboard");
+const adminRoutes = routes
+  .flatMap((route) => (route.collapse && route.items ? route.items : [route]))
+  .filter((route) => route.layout === "/admin");
 
-  React.useEffect(() => {
-    window.addEventListener("resize", () =>
-      window.innerWidth < 1200 ? setOpen(false) : setOpen(true)
-    );
-  }, [location.pathname]);
-  React.useEffect(() => {
-    getActiveRoute(routes);
-  }, [location.pathname]);
+const Shell = () => {
+  const { pathname } = useLocation();
+  const { refresh } = useShell();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  const getActiveRoute = (routes) => {
-    let activeRoute = "Main Dashboard";
-    for (let i = 0; i < routes.length; i++) {
-      if (
-        window.location.href.indexOf(
-          routes[i].layout + "/" + routes[i].path
-        ) !== -1
-      ) {
-        setCurrentRoute(routes[i].name);
-      }
-    }
-    return activeRoute;
-  };
-  const getActiveNavbar = (routes) => {
-    let activeNavbar = false;
-    for (let i = 0; i < routes.length; i++) {
-      if (
-        window.location.href.indexOf(routes[i].layout + routes[i].path) !== -1
-      ) {
-        return routes[i].secondary;
-      }
-    }
-    return activeNavbar;
-  };
-  const getRoutes = (routes) => {
-    return routes.flatMap((route, key) => {
-      if (route.collapse && route.items) {
-        return route.items.map((item, index) => {
-          if (item.layout === "/admin") {
-            return (
-              <Route
-                path={`/${item.path}`}
-                element={item.component}
-                key={`${item.name}-${index}`}
-              />
-            );
-          }
-          return null;
-        });
-      } else if (route.layout === "/admin") {
-        return (
-          <Route path={`/${route.path}`} element={route.component} key={key} />
-        );
-      }
-      return null;
-    });
-  };
+  // Sahifa almashganda: yuqoriga qaytish, mobil menyuni yopish, balans/savat sonini yangilash
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    setSidebarOpen(false);
+    refresh();
+  }, [pathname, refresh]);
 
-  document.documentElement.dir = "ltr";
   return (
-    <div className="flex h-full w-full">
-      <Sidebar open={open} onClose={() => setOpen(false)} />
-      {/* Navbar & Main Content */}
-      <div className="h-full w-full bg-lightPrimary dark:!bg-navy-900">
-        {/* Main Content */}
-        <main
-          className={`mx-[12px] h-full flex-none transition-all md:pr-2 xl:ml-[313px]`}
-        >
-          {/* Routes */}
-          <div className="h-full">
-            <Navbar
-              onOpenSidenav={() => setOpen(true)}
-              logoText={"Horizon UI Tailwind React"}
-              brandText={currentRoute}
-              secondary={getActiveNavbar(routes)}
-              {...rest}
-            />
-            <div className="pt-5s mx-auto mb-auto h-full min-h-[84vh] p-2 md:pr-2">
-              <Routes>
-                {getRoutes(routes)}
-
-                <Route path="email/EmailDetail" element={<EmailDetail />} />
-                <Route
-                  path="email/EmailConfirmation"
-                  element={<EmailConfirmation />}
-                />
-                <Route
-                  path="/"
-                  element={<Navigate to="/admin/default" replace />}
-                />
-              </Routes>
-            </div>
-            <div className="p-3">
-              <Footer />
-            </div>
-          </div>
+    <div className="min-h-screen">
+      <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+      <div className="flex min-h-screen flex-col lg:pl-[272px]">
+        <Navbar onOpenSidenav={() => setSidebarOpen(true)} />
+        <main key={pathname} className="mx-auto w-full max-w-7xl flex-1 animate-fade-in px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+          <Routes>
+            {adminRoutes.map((route) => (
+              <Route key={route.path} path={`/${route.path}`} element={route.component} />
+            ))}
+            {/* "Yordam" guruhi: tiketlar sahifasi support/help da */}
+            <Route path="support" element={<Navigate to="/admin/support/help" replace />} />
+            <Route path="/" element={<Navigate to="/admin/default" replace />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
         </main>
+        <Footer />
       </div>
     </div>
+  );
+}
+
+export default function Admin() {
+  return (
+    <ShellProvider>
+      <Shell />
+    </ShellProvider>
   );
 }

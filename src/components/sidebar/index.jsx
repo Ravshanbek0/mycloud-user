@@ -1,222 +1,106 @@
-/* eslint-disable */
-import { useState } from "react";
-import { HiX, HiChevronDown, HiChevronUp } from "react-icons/hi";
-import { NavLink } from "react-router-dom";
+import React from "react";
+import { Link, NavLink, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { MdAnnouncement, MdAttachMoney, MdBook, MdDescription, MdHelpOutline, MdHome, MdPerson, MdQuestionMark, MdTrolley, MdShoppingCart, MdListAlt } from "react-icons/md";
+import { LuPackagePlus, LuX } from "react-icons/lu";
+import Logo from "components/brand/Logo";
+import { Button, cn } from "components/ui";
+import { useShell } from "layouts/admin/ShellContext";
+import navigation, { isItemActive } from "./navigation";
+
+const NavItem = ({ item, pathname, count, onNavigate }) => {
+  const { t } = useTranslation();
+  const active = isItemActive(item, pathname);
+  const Icon = item.icon;
+  return (
+    <NavLink
+      to={item.to}
+      onClick={onNavigate}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "group flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+        active
+          ? "bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-white"
+          : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-slate-100"
+      )}
+    >
+      <Icon
+        className={cn(
+          "h-[18px] w-[18px] shrink-0 transition-colors",
+          active ? "text-brand-600 dark:text-brand-400" : "text-slate-400 group-hover:text-slate-600 dark:text-slate-500 dark:group-hover:text-slate-300"
+        )}
+      />
+      <span className="truncate">{t(item.label)}</span>
+      {count > 0 && (
+        <span
+          className={cn(
+            "tabular ml-auto rounded-full px-2 py-px text-[11px] font-semibold",
+            item.badge === "invoices"
+              ? "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300"
+              : "bg-brand-600 text-white"
+          )}
+        >
+          {count}
+        </span>
+      )}
+    </NavLink>
+  );
+};
 
 const Sidebar = ({ open, onClose }) => {
   const { t } = useTranslation();
-  const [isSupportOpen, setIsSupportOpen] = useState(false);
-
-  const toggleSupport = () => setIsSupportOpen(!isSupportOpen);
+  const { pathname } = useLocation();
+  const { cartCount, unpaidInvoices } = useShell();
+  const counts = { cart: cartCount, invoices: unpaidInvoices };
 
   return (
-    <div
-      className={`sm:none duration-300 linear fixed !z-50 flex min-h-full flex-col bg-white pb-10 shadow-2xl shadow-white/5 transition-all dark:!bg-navy-800 dark:text-white md:!z-50 lg:!z-50 xl:!z-0 ${open ? "translate-x-0" : "-translate-x-96"
-        }`}
-    >
-      <span
-        className="absolute right-4 top-4 block cursor-pointer xl:hidden"
+    <>
+      {/* Mobil: fon qorayishi */}
+      <div
+        className={cn("fixed inset-0 z-40 bg-slate-950/40 backdrop-blur-[2px] transition-opacity lg:hidden", open ? "opacity-100" : "pointer-events-none opacity-0")}
         onClick={onClose}
+        aria-hidden="true"
+      />
+      <aside
+        className={cn(
+          "fixed inset-y-0 left-0 z-50 flex w-[272px] flex-col border-r border-slate-200 bg-white transition-transform duration-200 ease-out dark:border-slate-800 dark:bg-slate-900 lg:translate-x-0",
+          open ? "translate-x-0 shadow-pop" : "-translate-x-full"
+        )}
+        aria-label={t("nav.menu")}
       >
-        <HiX className="h-6 w-6 text-[#422AFB] dark:text-gray-400 hover:text-[#422AFB] dark:hover:text-white" />
-      </span>
-
-      <div className="mx-[56px] mt-[50px] flex items-center">
-        <div className="ml-1 mt-1 font-poppins text-[26px] font-bold uppercase text-navy-700 dark:text-white">
-          <img
-            src="/MCLogo.svg"
-            alt="MyCloud Logo"
-            className="w-[150px] h-auto object-contain"
-          />
+        <div className="flex h-16 shrink-0 items-center justify-between px-5">
+          <Link to="/admin/default" onClick={onClose} aria-label="MyCloud">
+            <Logo />
+          </Link>
+          <Button variant="ghost" size="icon" onClick={onClose} className="lg:hidden" aria-label={t("Close")}>
+            <LuX className="h-5 w-5" />
+          </Button>
         </div>
-      </div>
-      <div className="mb-7 mt-[58px] h-px bg-gray-300 dark:bg-white/30" />
 
-      <ul className="mb-auto pt-1">
-        <li className="px-4 py-2">
-          <NavLink
-            to="/admin/default"
-            className={({ isActive }) =>
-              `flex items-center gap-3 rounded-lg px-3 py-2 transition-all duration-200 ${isActive
-                ? "bg-navy-50 text-[#1B254B] dark:bg-navy-700 dark:text-white font-medium"
-                : "text-gray-700 dark:text-gray-400 hover:bg-navy-50 dark:hover:bg-navy-700 hover:text-navy-700 dark:hover:text-white"
-              }`
-            }
-          >
-            <span className="flex-shrink-0"><MdHome className="h-6 w-6 text-[#422AFB] dark:text-gray-400 hover:text-[#422AFB] dark:hover:text-white" /></span>
-            {t("dashboard")}
-          </NavLink>
-        </li>
-        <li className="px-4 py-2">
-          <NavLink
-            to="/admin/profile"
-            className={({ isActive }) =>
-              `flex items-center gap-3 rounded-lg px-3 py-2 transition-all duration-200 ${isActive
-                ? "bg-navy-50 text-[#1B254B] dark:bg-navy-700 dark:text-white font-medium"
-                : "text-gray-700 dark:text-gray-400 hover:bg-navy-50 dark:hover:bg-navy-700 hover:text-navy-700 dark:hover:text-white"
-              }`
-            }
-          >
-            <span className="flex-shrink-0"><MdPerson className="h-6 w-6 text-[#422AFB] dark:text-gray-400 hover:text-[#422AFB] dark:hover:text-white" /></span>
-            {t("profile")}
-          </NavLink>
-        </li>
-        <li className="px-4 py-2">
-          <NavLink
-            to="/admin/cart"
-            className={({ isActive }) =>
-              `flex items-center gap-3 rounded-lg px-3 py-2 transition-all duration-200 ${isActive
-                ? "bg-navy-50 text-[#1B254B] dark:bg-navy-700 dark:text-white font-medium"
-                : "text-gray-700 dark:text-gray-400 hover:bg-navy-50 dark:hover:bg-navy-700 hover:text-navy-700 dark:hover:text-white"
-              }`
-            }
-          >
-            <span className="flex-shrink-0">
-              <MdShoppingCart className="h-6 w-6 text-[#422AFB] dark:text-gray-400 hover:text-[#422AFB] dark:hover:text-white" />
-            </span>
-            {t("cart")}
-          </NavLink>
-        </li>
-        <li className="px-4 py-2">
-          <NavLink
-            to="/admin/order"
-            className={({ isActive }) =>
-              `flex items-center gap-3 rounded-lg px-3 py-2 transition-all duration-200 ${isActive
-                ? "bg-navy-50 text-[#1B254B] dark:bg-navy-700 dark:text-white font-medium"
-                : "text-gray-700 dark:text-gray-400 hover:bg-navy-50 dark:hover:bg-navy-700 hover:text-navy-700 dark:hover:text-white"
-              }`
-            }
-          >
-            <span className="flex-shrink-0"><MdTrolley className="h-6 w-6 text-[#422AFB] dark:text-gray-400 hover:text-[#422AFB] dark:hover:text-white" /></span>
-            {t("order")}
-          </NavLink>
-        </li>
-        <li className="px-4 py-2">
-          <NavLink
-            to="/admin/my-orders"
-            className={({ isActive }) =>
-              `flex items-center gap-3 rounded-lg px-3 py-2 transition-all duration-200 ${isActive
-                ? "bg-navy-50 text-[#1B254B] dark:bg-navy-700 dark:text-white font-medium"
-                : "text-gray-700 dark:text-gray-400 hover:bg-navy-50 dark:hover:bg-navy-700 hover:text-navy-700 dark:hover:text-white"
-              }`
-            }
-          >
-            <span className="flex-shrink-0">
-              <MdListAlt className="h-6 w-6 text-[#422AFB] dark:text-gray-400 hover:text-[#422AFB] dark:hover:text-white" />
-            </span>
-            {t("my_orders")}
-          </NavLink>
-        </li>
+        <nav className="scrollbar-thin flex-1 space-y-6 overflow-y-auto px-3 pb-6 pt-2">
+          {navigation.map((section) => (
+            <div key={section.group}>
+              <p className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">{t(section.group)}</p>
+              <div className="space-y-0.5">
+                {section.items.map((item) => (
+                  <NavItem key={item.to} item={item} pathname={pathname} count={counts[item.badge]} onNavigate={onClose} />
+                ))}
+              </div>
+            </div>
+          ))}
+        </nav>
 
-
-        <li className="px-4 py-2">
-          <NavLink
-            to="/admin/invoices"
-            className={({ isActive }) =>
-              `flex items-center gap-3 rounded-lg px-3 py-2 transition-all duration-200 ${isActive
-                ? "bg-navy-50 text-[#1B254B] dark:bg-navy-700 dark:text-white font-medium"
-                : "text-gray-700 dark:text-gray-400 hover:bg-navy-50 dark:hover:bg-navy-700 hover:text-navy-700 dark:hover:text-white"
-              }`
-            }
-          >
-            <span className="flex-shrink-0"><MdDescription className="h-6 w-6 text-[#422AFB] dark:text-gray-400 hover:text-[#422AFB] dark:hover:text-white" /></span>
-            {t("invoices")}
-          </NavLink>
-        </li>
-        <li className="px-4 py-2">
-          <NavLink
-            to="/admin/payments"
-            className={({ isActive }) =>
-              `flex items-center gap-3 rounded-lg px-3 py-2 transition-all duration-200 ${isActive
-                ? "bg-navy-50 text-[#1B254B] dark:bg-navy-700 dark:text-white font-medium"
-                : "text-gray-700 dark:text-gray-400 hover:bg-navy-50 dark:hover:bg-navy-700 hover:text-navy-700 dark:hover:text-white"
-              }`
-            }
-          >
-            <span className="flex-shrink-0"><MdAttachMoney className="h-6 w-6 text-[#422AFB] dark:text-gray-400 hover:text-[#422AFB] dark:hover:text-white" /></span>
-            {t("payments")}
-          </NavLink>
-        </li>
-        <li className="px-4 py-2">
-          <div
-            className="flex items-center gap-3 rounded-lg px-3 py-2 text-gray-700 dark:text-gray-400 hover:bg-navy-50 dark:hover:bg-navy-700 hover:text-navy-700 dark:hover:text-white cursor-pointer transition-all duration-200"
-            onClick={toggleSupport}
-          >
-            <span className="flex-shrink-0"><MdHelpOutline className="h-6 w-6 text-[#422AFB] dark:text-gray-400 hover:text-[#422AFB] dark:hover:text-white" /></span>
-            {t("support")}
-            <span className="ml-auto">
-              {isSupportOpen ? (
-                <HiChevronUp className="h-5 w-5 text-[#422AFB] dark:text-gray-400 hover:text-[#422AFB] dark:hover:text-white" />
-              ) : (
-                <HiChevronDown className="h-5 w-5 text-[#422AFB] dark:text-gray-400 hover:text-[#422AFB] dark:hover:text-white" />
-              )}
-            </span>
+        {/* Pastki CTA: asosiy harakat — xizmat buyurtma qilish */}
+        <div className="shrink-0 border-t border-slate-200 p-4 dark:border-slate-800">
+          <div className="rounded-xl bg-gradient-to-br from-brand-600 to-logo p-4 text-white">
+            <p className="text-sm font-semibold">{t("nav.cta_title")}</p>
+            <p className="mt-1 text-xs text-white/75">{t("nav.cta_text")}</p>
+            <Button to="/admin/order" onClick={onClose} size="sm" variant="secondary" icon={LuPackagePlus} className="mt-3 w-full border-0 !bg-white !text-brand-700 hover:!bg-brand-50">
+              {t("nav.cta_button")}
+            </Button>
           </div>
-          {isSupportOpen && (
-            <ul className="ml-6 mt-2 space-y-1 transition-all duration-300 ease-in-out">
-              <li>
-                <NavLink
-                  to="/admin/support/help"
-                  className={({ isActive }) =>
-                    `flex items-center gap-3 rounded-lg px-3 py-2 transition-all duration-200 ${isActive
-                      ? "bg-navy-50 text-[#1B254B] dark:bg-navy-700 dark:text-white font-medium"
-                      : "text-gray-700 dark:text-gray-400 hover:bg-navy-50 dark:hover:bg-navy-700 hover:text-navy-700 dark:hover:text-white"
-                    }`
-                  }
-                >
-                  <span className="flex-shrink-0"><MdHelpOutline className="h-5 w-5 text-[#422AFB] dark:text-gray-400 hover:text-[#422AFB] dark:hover:text-white" /></span>
-                  {t("support_help")}
-                </NavLink>
-              </li>
-              <li>
-                <NavLink
-                  to="/admin/announcements"
-                  className={({ isActive }) =>
-                    `flex items-center gap-3 rounded-lg px-3 py-2 transition-all duration-200 ${isActive
-                      ? "bg-navy-50 text-[#1B254B] dark:bg-navy-700 dark:text-white font-medium"
-                      : "text-gray-700 dark:text-gray-400 hover:bg-navy-50 dark:hover:bg-navy-700 hover:text-navy-700 dark:hover:text-white"
-                    }`
-                  }
-                >
-                  <span className="flex-shrink-0"><MdAnnouncement className="h-5 w-5 text-[#422AFB] dark:text-gray-400 hover:text-[#422AFB] dark:hover:text-white" /></span>
-                  {t("announcements")}
-                </NavLink>
-              </li>
-              <li>
-                <NavLink
-                  to="/admin/knowledge"
-                  className={({ isActive }) =>
-                    `flex items-center gap-3 rounded-lg px-3 py-2 transition-all duration-200 ${isActive
-                      ? "bg-navy-50 text-[#1B254B] dark:bg-navy-700 dark:text-white font-medium"
-                      : "text-gray-700 dark:text-gray-400 hover:bg-navy-50 dark:hover:bg-navy-700 hover:text-navy-700 dark:hover:text-white"
-                    }`
-                  }
-                >
-                  <span className="flex-shrink-0"><MdBook className="h-5 w-5 text-[#422AFB] dark:text-gray-400 hover:text-[#422AFB] dark:hover:text-white" /></span>
-                  {t("knowledge")}
-                </NavLink>
-              </li>
-            </ul>
-          )}
-        </li>
-        <li className="px-4 py-2">
-          <NavLink
-            to="/admin/services"
-            className={({ isActive }) =>
-              `flex items-center gap-3 rounded-lg px-3 py-2 transition-all duration-200 ${isActive
-                ? "bg-navy-50 text-[#1B254B] dark:bg-navy-700 dark:text-white font-medium"
-                : "text-gray-700 dark:text-gray-400 hover:bg-navy-50 dark:hover:bg-navy-700 hover:text-navy-700 dark:hover:text-white"
-              }`
-            }
-          >
-            <span className="flex-shrink-0"><MdQuestionMark className="h-6 w-6 text-[#422AFB] dark:text-gray-400 hover:text-[#422AFB] dark:hover:text-white" /></span>
-            {t("services")}
-          </NavLink>
-        </li>
-      </ul>
-    </div>
+        </div>
+      </aside>
+    </>
   );
 };
 

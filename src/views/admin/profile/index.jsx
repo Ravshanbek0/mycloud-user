@@ -1,66 +1,16 @@
-import React, { useState, useEffect, useCallback } from "react";
-import axios from "axios";
-import { toast, ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
+import React, { useCallback, useEffect, useState } from "react";
+import { toast } from "react-toastify";
 import { useTranslation } from "react-i18next";
-
-const api = axios.create({
-  baseURL: process.env.REACT_APP_API_URL,
-  headers: {
-    Accept: "application/json",
-    "Content-Type": "application/json",
-  },
-});
-
-api.interceptors.request.use(
-  (config) => {
-    const token = localStorage.getItem("access_token");
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
-    return config;
-  },
-  (error) => Promise.reject(error)
-);
-
-const InputField = ({ label, id, type, value, onChange, disabled, name }) => (
-  <div className="flex flex-col">
-    <label htmlFor={id} className="text-sm font-medium text-gray-500 dark:text-gray-400">
-      {label}
-    </label>
-    <input
-      type={type}
-      id={id}
-      name={name}
-      value={value || ""}
-      onChange={onChange}
-      disabled={disabled}
-      className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring focus:ring-blue-500 focus:ring-opacity-50 p-2 text-gray-900 dark:text-white dark:bg-gray-700"
-    />
-  </div>
-);
-
-const SelectField = ({ label, name, value, onChange, options, placeholder }) => (
-  <div className="flex flex-col">
-    <label className="text-sm font-medium text-gray-500 dark:text-gray-400">{label}</label>
-    <select
-      name={name}
-      value={value || ""}
-      onChange={onChange}
-      className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring focus:ring-blue-500 focus:ring-opacity-50 p-2"
-    >
-      <option value="">{placeholder}</option>
-      {options.map((option) => (
-        <option key={option.id} value={option.id}>
-          {option.name}
-        </option>
-      ))}
-    </select>
-  </div>
-);
+import { LuBuilding2, LuCheck, LuContact, LuKeyRound, LuPencil, LuPlus, LuShieldCheck, LuUser, LuUserX, LuWallet } from "react-icons/lu";
+import { Alert, Badge, Button, Card, CardBody, CardHeader, DetailRow, EmptyState, Field, Input, PageHeader, PageLoader, Select } from "components/ui";
+import { useShell } from "layouts/admin/ShellContext";
+import { authApi, formatDate, formatMoney, geoApi, getErrorMessage, listFrom, userApi } from "service/api";
 
 const ProfileOverview = () => {
   const { t, i18n } = useTranslation();
+  const { refreshUser } = useShell();
+  const [saving, setSaving] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
   const [profile, setProfile] = useState(null);
   const [balance, setBalance] = useState(null);
   const [countries, setCountries] = useState([]);
@@ -93,32 +43,47 @@ const ProfileOverview = () => {
   });
   const [changedFields, setChangedFields] = useState({});
 
-  // Joriy tilni olish, default sifatida prefiksiz (o'zbekcha)
-  const getLanguagePrefix = () => {
-    const lang = i18n.language;
-    if (!lang || lang === "uz") {
-      return ""; // O'zbekcha uchun prefiks yo'q
+  // Davlat → viloyat → tuman kaskadi (FE-07): har bir daraja alohida yuklanadi
+  const loadRegions = useCallback(async (countryId) => {
+    if (!countryId || isNaN(countryId)) {
+      setCities([]);
+      return;
     }
-    return `/${lang}`;
-  };
+    try {
+      const { data } = await geoApi.regions(countryId);
+      setCities(listFrom(data));
+    } catch (err) {
+      setCities([]);
+      toast.error(getErrorMessage(err, t("error_city_district_fetch")));
+    }
+  }, [t]);
+
+  const loadDistricts = useCallback(async (regionId) => {
+    if (!regionId || isNaN(regionId)) {
+      setDistricts([]);
+      return;
+    }
+    try {
+      const { data } = await geoApi.region(regionId);
+      setDistricts(Array.isArray(data?.districts) ? data.districts : []);
+    } catch (err) {
+      setDistricts([]);
+      toast.error(getErrorMessage(err, t("error_city_district_fetch")));
+    }
+  }, [t]);
 
   const fetchInitialData = useCallback(async () => {
     setLoading(true);
     setError(null);
 
     try {
-      const langPrefix = getLanguagePrefix();
       const [countriesResponse, profileResponse, balanceResponse] = await Promise.all([
-        api.get(`${langPrefix}/common/geolocation/countries`).catch(() => ({ data: { results: [] } })),
-        api.get(`${langPrefix}/users/user-profile/`),
-        api.get(`${langPrefix}/users/user-balance/`).catch(() => ({ data: {} })),
+        geoApi.countries().catch(() => ({ data: { results: [] } })),
+        userApi.profile(),
+        userApi.balance().catch(() => ({ data: {} })),
       ]);
 
-      if (countriesResponse.data && Array.isArray(countriesResponse.data.results)) {
-        setCountries(countriesResponse.data.results);
-      } else {
-        console.warn(t("error_invalid_country_format"));
-      }
+      setCountries(listFrom(countriesResponse.data));
 
       if (!profileResponse.data || typeof profileResponse.data !== "object") {
         throw new Error(t("error_invalid_profile_format"));
@@ -147,54 +112,17 @@ const ProfileOverview = () => {
           passport_expire_date: profileResponse.data.individual?.passport_expire_date || "",
         },
       });
-
+      setChangedFields({});
       setBalance(balanceResponse.data);
-
-      // Faqat to'g'ri country ID bo'lsa, shahar va tumanlarni olish
-      if (profileResponse.data.country && !isNaN(profileResponse.data.country)) {
-        const cityResponse = await api.get(`${langPrefix}/common/geolocation/city_with_districts/${profileResponse.data.country}`);
-        if (cityResponse.data && Array.isArray(cityResponse.data.districts)) {
-          setCities([cityResponse.data]);
-          setDistricts(cityResponse.data.districts);
-        } else {
-          console.warn(t("error_invalid_city_district_format"));
-          setCities([]);
-          setDistricts([]);
-        }
-      }
     } catch (err) {
-      let errorMessage = t("error_data_fetch");
-      if (err.response) {
-        if (err.response.status === 401) {
-          try {
-            const refreshResponse = await api.post(`${getLanguagePrefix()}/auth/token-refresh/`, {
-              refresh: localStorage.getItem("refresh_token"),
-            });
-            localStorage.setItem("access_token", refreshResponse.data.access);
-            await fetchInitialData();
-            return;
-          } catch (refreshErr) {
-            errorMessage = t("error_session_expired");
-            localStorage.removeItem("access_token");
-            localStorage.removeItem("refresh_token");
-          }
-        } else if (err.response.status === 404) {
-          errorMessage = t("error_endpoint_not_found");
-        } else if (err.response.status === 403) {
-          errorMessage = t("error_no_permission");
-        } else {
-          errorMessage = err.response.data?.detail || t("error_server");
-        }
-      } else if (err.request) {
-        errorMessage = t("error_network");
-      } else {
-        errorMessage = err.message || t("error_unknown");
-      }
+      // 401 — klient tokenni o'zi yangilaydi, bo'lmasa kirish sahifasiga yuboradi
+      const errorMessage = getErrorMessage(err, t("error_data_fetch"));
       setError(errorMessage);
-      toast.error(errorMessage, { position: "top-right", autoClose: 5000 });
     } finally {
       setLoading(false);
     }
+    // Til o'zgarsa profil (davlat/viloyat nomlari) shu tilda qayta yuklanadi
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [t, i18n.language]);
 
   useEffect(() => {
@@ -202,43 +130,12 @@ const ProfileOverview = () => {
   }, [fetchInitialData]);
 
   useEffect(() => {
-    if (formData.country && !isNaN(formData.country)) {
-      const fetchCities = async () => {
-        try {
-          const langPrefix = getLanguagePrefix();
-          const response = await api.get(`${langPrefix}/common/geolocation/city_with_districts/${formData.country}`);
-          if (response.data && Array.isArray(response.data.districts)) {
-            setCities([response.data]);
-            setDistricts(response.data.districts);
-          } else {
-            throw new Error(t("error_invalid_city_district_format"));
-          }
-        } catch (err) {
-          let errorMessage = t("error_city_district_fetch");
-          if (err.response) {
-            if (err.response.status === 404) {
-              errorMessage = t("error_city_district_not_found");
-            } else if (err.response.status === 400) {
-              errorMessage = t("error_invalid_country_id");
-            } else {
-              errorMessage = err.response.data?.detail || t("error_server");
-            }
-          } else if (err.request) {
-            errorMessage = t("error_network");
-          }
-          toast.error(errorMessage, { position: "top-right", autoClose: 5000 });
-          setCities([]);
-          setDistricts([]);
-          setFormData((prev) => ({ ...prev, city_region: "", district: "" }));
-        }
-      };
-      fetchCities();
-    } else {
-      setCities([]);
-      setDistricts([]);
-      setFormData((prev) => ({ ...prev, city_region: "", district: "" }));
-    }
-  }, [formData.country, t, i18n.language]);
+    loadRegions(formData.country);
+  }, [formData.country, loadRegions]);
+
+  useEffect(() => {
+    loadDistricts(formData.city_region);
+  }, [formData.city_region, loadDistricts]);
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
@@ -249,84 +146,76 @@ const ProfileOverview = () => {
         individual: { ...prev.individual, [field]: value },
       }));
       setChangedFields((prev) => ({ ...prev, [`individual.${field}`]: value }));
-    } else {
-      setFormData((prev) => ({ ...prev, [name]: value }));
-      setChangedFields((prev) => ({ ...prev, [name]: value }));
+      return;
     }
+
+    // Yuqori daraja o'zgarsa, quyi darajalar tozalanadi (eski tuman boshqa viloyatga tegishli bo'lmasin)
+    const resets =
+      name === "country"
+        ? { city_region: "", district: "" }
+        : name === "city_region"
+          ? { district: "" }
+          : {};
+    setFormData((prev) => ({ ...prev, [name]: value, ...resets }));
+    setChangedFields((prev) => {
+      const next = { ...prev, [name]: value };
+      Object.keys(resets).forEach((key) => {
+        next[key] = null;
+      });
+      return next;
+    });
   };
 
-  const handleUpdateProfile = async () => {
+  const handleUpdateProfile = async (event) => {
+    event?.preventDefault();
     try {
-      // Faqat o'zgartirilgan maydonlarni yuborish uchun changedFields ishlatiladi
-      const data = { ...changedFields };
+      // Faqat o'zgartirilgan maydonlar yuboriladi; "individual.x" kalitlari ichma-ich obyektga yig'iladi:
+      // { individual: { birthdate, ... } } — REST uchun standart shakl (FE-09)
+      const data = {};
+      Object.entries(changedFields).forEach(([key, value]) => {
+        if (key.startsWith("individual.")) {
+          data.individual = { ...(data.individual || {}), [key.slice("individual.".length)]: value };
+        } else {
+          data[key] = value;
+        }
+      });
 
       // Majburiy maydonlarni tekshirish
       if (!formData.first_name || !formData.last_name || !formData.surname || !formData.email || !formData.phone_1) {
-        toast.error(t("error_required_fields"), {
-          position: "top-right",
-          autoClose: 5000,
-        });
+        toast.error(t("error_required_fields"));
         return;
       }
       if (profile.user_type === "I" && (!formData.individual.birthdate || !formData.individual.JShShIR)) {
-        toast.error(t("error_individual_fields"), {
-          position: "top-right",
-          autoClose: 5000,
-        });
+        toast.error(t("error_individual_fields"));
         return;
       }
 
-      // PATCH so'rovini sinash uchun ma'lumotlarni konsolga chiqaramiz
-      console.log("PATCH data:", JSON.stringify(data, null, 2));
-
-      // PATCH so'rovi, prefiksiz URL bilan
-      const response = await api.patch(`/users/user-profile/`, data);
-
-      // Agar PATCH ishlamasa, quyidagi variantlarni sinab ko'ring:
-      // 1. PUT metodi:
-      // const response = await api.put(`/users/user-profile/`, formData); // To'liq formData bilan
-      // 2. Boshqa endpoint:
-      // const response = await api.patch(`/users/update-profile/`, data);
-      // 3. Til prefiksli URL:
-      // const response = await api.patch(`${getLanguagePrefix()}/users/user-profile/`, data);
-
+      setSaving(true);
+      const response = await userApi.updateProfile(data);
       setProfile(response.data);
       setEditMode(false);
       setChangedFields({});
+      refreshUser();
+      toast.success(t("profile_page.saved"));
     } catch (err) {
-      let errorMessage = t("error_update_profile");
-      if (err.response) {
-        if (err.response.status === 401) {
-          try {
-            const refreshResponse = await api.post(`${getLanguagePrefix()}/auth/token-refresh/`, {
-              refresh: localStorage.getItem("refresh_token"),
-            });
-            localStorage.setItem("access_token", refreshResponse.data.access);
-            await handleUpdateProfile();
-            return;
-          } catch (refreshErr) {
-            errorMessage = t("error_session_expired");
-            localStorage.removeItem("access_token");
-            localStorage.removeItem("refresh_token");
-          }
-        } else if (err.response.status === 405) {
-          errorMessage = t("error_method_not_allowed");
-        } else if (err.response.status === 400) {
-          errorMessage = err.response.data?.detail || t("error_invalid_format");
-        } else if (err.response.status === 403) {
-          errorMessage = t("error_update_no_permission");
-        } else if (err.response.status === 404) {
-          errorMessage = t("error_endpoint_not_found");
-        } else {
-          errorMessage = err.response.data?.detail || t("error_server");
-        }
-      } else if (err.request) {
-        errorMessage = t("error_network");
-      } else {
-        errorMessage = err.message || t("error_unknown");
-      }
-      console.error("PATCH error:", err.response?.data || err.message);
-      toast.error(errorMessage, { position: "top-right", autoClose: 5000 });
+      toast.error(getErrorMessage(err, t("error_update_profile")));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const cancelEdit = () => {
+    setEditMode(false);
+    fetchInitialData();
+  };
+
+  const sendPasswordReset = async () => {
+    try {
+      await authApi.sendResetPasswordEmail(profile.email);
+      localStorage.setItem("reset-email", profile.email);
+      setResetSent(true);
+    } catch (err) {
+      toast.error(getErrorMessage(err, t("auth.err_reset_send")));
     }
   };
 
@@ -334,356 +223,194 @@ const ProfileOverview = () => {
   const getCityName = (id) => cities.find((c) => c.id === parseInt(id))?.name || t("unknown");
   const getDistrictName = (id) => districts.find((d) => d.id === parseInt(id))?.name || t("unknown");
 
-  if (loading) {
+  if (loading) return <PageLoader />;
+
+  if (error || !profile) {
     return (
-      <div className="flex w-full flex-col items-center justify-center gap-5 py-10 bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-gray-800 dark:to-gray-900 min-h-screen">
-        <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-blue-500"></div>
-        <p className="text-lg text-gray-700 dark:text-white">{t("loading_message")}</p>
-      </div>
+      <Card>
+        <EmptyState
+          icon={LuUserX}
+          title={t("error_status")}
+          text={error}
+          action={<Button variant="secondary" onClick={() => window.location.reload()}>{t("retry_button")}</Button>}
+        />
+      </Card>
     );
   }
 
-  if (error) {
-    return (
-      <div className="flex w-full flex-col items-center justify-center gap-5 py-10 bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-gray-800 dark:to-gray-900 min-h-screen">
-        <p className="text-lg text-red-500">{error}</p>
-        <button
-          onClick={() => window.location.reload()}
-          className="rounded-xl bg-blue-500 py-2 px-6 text-base font-medium text-white transition duration-200 hover:bg-blue-600 active:bg-blue-700"
-        >
-          {t("retry_button")}
-        </button>
-      </div>
-    );
-  }
+  const fullName = [profile.last_name, profile.first_name, profile.surname].filter(Boolean).join(" ");
+  const legal = profile.user_type === "L";
+  const ind = profile.individual || {};
+  const le = profile.legal_entity || {};
+  const value = (v) => v || <span className="font-normal text-slate-400">{t("unknown")}</span>;
+  const input = (name, extra = {}) => ({ id: name, name, value: name.startsWith("individual.") ? formData.individual[name.split(".")[1]] || "" : formData[name] || "", onChange: handleInputChange, ...extra });
+  const geoSelect = (name, options, placeholder, disabled) => (
+    <Select {...input(name)} disabled={disabled}>
+      <option value="">{placeholder}</option>
+      {options.map((o) => (
+        <option key={o.id} value={o.id}>{o.name}</option>
+      ))}
+    </Select>
+  );
 
   return (
-    <div className="flex w-full flex-col gap-6 p-6 bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-gray-800 dark:to-gray-900 min-h-screen">
-      <ToastContainer />
-      <h2 className="text-4xl font-bold text-gray-800 dark:text-white mb-6">{t("title")}</h2>
+    <>
+      <PageHeader title={t("title")} description={t("profile_page.subtitle")} />
 
-      {profile && (
-        <div className="rounded-2xl bg-white p-8 shadow-lg dark:bg-gray-800 transform transition-all duration-300 hover:shadow-xl">
-          <div className="flex justify-between items-center mb-6">
-            <h3 className="text-2xl font-semibold text-gray-800 dark:text-white">{t("profile_section")}</h3>
-            <button
-              onClick={() => setEditMode(!editMode)}
-              className="rounded-xl bg-blue-500 py-2 px-4 text-base font-medium text-white transition duration-200 hover:bg-blue-600"
-            >
-              {editMode ? t("cancel_button") : t("edit_button")}
-            </button>
+      {/* Profil sarlavhasi */}
+      <Card className="mb-6 overflow-hidden">
+        <div className="h-24 bg-gradient-to-r from-logo via-brand-800 to-brand-600" />
+        <div className="flex flex-col gap-4 px-6 pb-6 sm:flex-row sm:items-end sm:justify-between">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
+            <span className="-mt-10 flex h-20 w-20 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-500 to-logo text-3xl font-semibold text-white ring-4 ring-white dark:ring-slate-900">
+              {(profile.first_name || profile.email || "?").charAt(0).toUpperCase()}
+            </span>
+            <div>
+              <h2 className="text-xl font-semibold">{fullName || profile.email}</h2>
+              <p className="text-sm text-slate-500 dark:text-slate-400">{profile.email}</p>
+            </div>
           </div>
-          {editMode ? (
-            <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-              <InputField
-                label={t("first_name")}
-                id="first_name"
-                type="text"
-                value={formData.first_name}
-                onChange={handleInputChange}
-                name="first_name"
-              />
-              <InputField
-                label={t("last_name")}
-                id="last_name"
-                type="text"
-                value={formData.last_name}
-                onChange={handleInputChange}
-                name="last_name"
-              />
-              <InputField
-                label={t("surname")}
-                id="surname"
-                type="text"
-                value={formData.surname}
-                onChange={handleInputChange}
-                name="surname"
-              />
-              <InputField
-                label={t("email")}
-                id="email"
-                type="email"
-                value={formData.email}
-                onChange={handleInputChange}
-                name="email"
-                disabled
-              />
-              <InputField
-                label={t("phone_1")}
-                id="phone_1"
-                type="text"
-                value={formData.phone_1}
-                onChange={handleInputChange}
-                name="phone_1"
-              />
-              <InputField
-                label={t("address_1")}
-                id="address_1"
-                type="text"
-                value={formData.address_1}
-                onChange={handleInputChange}
-                name="address_1"
-              />
-              <SelectField
-                label={t("country")}
-                name="country"
-                value={formData.country}
-                onChange={handleInputChange}
-                options={countries}
-                placeholder={t("country_placeholder")}
-              />
-              <SelectField
-                label={t("city_region")}
-                name="city_region"
-                value={formData.city_region}
-                onChange={handleInputChange}
-                options={cities}
-                placeholder={t("city_region_placeholder")}
-              />
-              <SelectField
-                label={t("district")}
-                name="district"
-                value={formData.district}
-                onChange={handleInputChange}
-                options={districts}
-                placeholder={t("district_placeholder")}
-              />
-              <InputField
-                label={t("zip_code")}
-                id="zip_code"
-                type="text"
-                value={formData.zip_code}
-                onChange={handleInputChange}
-                name="zip_code"
-              />
-              <SelectField
-                label={t("gender")}
-                name="gender"
-                value={formData.gender}
-                onChange={handleInputChange}
-                options={[
-                  { id: "M", name: t("gender_male") },
-                  { id: "F", name: t("gender_female") },
-                ]}
-                placeholder={t("gender_placeholder")}
-              />
-              <InputField
-                label={t("currency")}
-                id="currency"
-                type="text"
-                value={formData.currency}
-                onChange={handleInputChange}
-                name="currency"
-              />
-              {profile.user_type === "I" && (
-                <>
-                  <InputField
-                    label={t("birthdate")}
-                    id="birthdate"
-                    type="date"
-                    value={formData.individual.birthdate}
-                    onChange={handleInputChange}
-                    name="individual.birthdate"
-                  />
-                  <InputField
-                    label={t("JShShIR")}
-                    id="JShShIR"
-                    type="text"
-                    value={formData.individual.JShShIR}
-                    onChange={handleInputChange}
-                    name="individual.JShShIR"
-                  />
-                  <InputField
-                    label={t("passport_seria")}
-                    id="passport_seria"
-                    type="text"
-                    value={formData.individual.passport_seria}
-                    onChange={handleInputChange}
-                    name="individual.passport_seria"
-                  />
-                  <InputField
-                    label={t("passport_number")}
-                    id="passport_number"
-                    type="text"
-                    value={formData.individual.passport_number}
-                    onChange={handleInputChange}
-                    name="individual.passport_number"
-                  />
-                  <InputField
-                    label={t("given_by")}
-                    id="given_by"
-                    type="text"
-                    value={formData.individual.given_by}
-                    onChange={handleInputChange}
-                    name="individual.given_by"
-                  />
-                  <InputField
-                    label={t("passport_expire_date")}
-                    id="passport_expire_date"
-                    type="date"
-                    value={formData.individual.passport_expire_date}
-                    onChange={handleInputChange}
-                    name="individual.passport_expire_date"
-                  />
-                </>
-              )}
-              <div className="col-span-1 md:col-span-2 lg:col-span-3 flex justify-end">
-                <button
-                  type="button"
-                  onClick={handleUpdateProfile}
-                  className="rounded-xl bg-blue-500 py-2 px-6 text-base font-medium text-white transition duration-200 hover:bg-blue-600"
-                >
-                  {t("update_button")}
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-              <div className="flex flex-col">
-                <p className="text-sm text-gray-500 dark:text-gray-400">{t("first_name")}:</p>
-                <p className="text-lg font-medium text-gray-900 dark:text-white">{profile.first_name || t("unknown")}</p>
-              </div>
-              <div className="flex flex-col">
-                <p className="text-sm text-gray-500 dark:text-gray-400">{t("last_name")}:</p>
-                <p className="text-lg font-medium text-gray-900 dark:text-white">{profile.last_name || t("unknown")}</p>
-              </div>
-              <div className="flex flex-col">
-                <p className="text-sm text-gray-500 dark:text-gray-400">{t("surname")}:</p>
-                <p className="text-lg font-medium text-gray-900 dark:text-white">{profile.surname || t("unknown")}</p>
-              </div>
-              <div className="flex flex-col">
-                <p className="text-sm text-gray-500 dark:text-gray-400">{t("email")}:</p>
-                <p className="text-lg font-medium text-gray-900 dark:text-white">{profile.email || t("unknown")}</p>
-              </div>
-              <div className="flex flex-col">
-                <p className="text-sm text-gray-500 dark:text-gray-400">{t("phone_1")}:</p>
-                <p className="text-lg font-medium text-gray-900 dark:text-white">{profile.phone_1 || t("unknown")}</p>
-              </div>
-              <div className="flex flex-col">
-                <p className="text-sm text-gray-500 dark:text-gray-400">{t("address_1")}:</p>
-                <p className="text-lg font-medium text-gray-900 dark:text-white">{profile.address_1 || t("unknown")}</p>
-              </div>
-              <div className="flex flex-col">
-                <p className="text-sm text-gray-500 dark:text-gray-400">{t("country")}:</p>
-                <p className="text-lg font-medium text-gray-900 dark:text-white">{getCountryName(profile.country)}</p>
-              </div>
-              <div className="flex flex-col">
-                <p className="text-sm text-gray-500 dark:text-gray-400">{t("city_region")}:</p>
-                <p className="text-lg font-medium text-gray-900 dark:text-white">{getCityName(profile.city_region)}</p>
-              </div>
-              <div className="flex flex-col">
-                <p className="text-sm text-gray-500 dark:text-gray-400">{t("district")}:</p>
-                <p className="text-lg font-medium text-gray-900 dark:text-white">{getDistrictName(profile.district)}</p>
-              </div>
-              <div className="flex flex-col">
-                <p className="text-sm text-gray-500 dark:text-gray-400">{t("zip_code")}:</p>
-                <p className="text-lg font-medium text-gray-900 dark:text-white">{profile.zip_code || t("unknown")}</p>
-              </div>
-              <div className="flex flex-col">
-                <p className="text-sm text-gray-500 dark:text-gray-400">{t("gender")}:</p>
-                <p className="text-lg font-medium text-gray-900 dark:text-white">
-                  {profile.gender === "M" ? t("gender_male") : profile.gender === "F" ? t("gender_female") : t("unknown")}
-                </p>
-              </div>
-              <div className="flex flex-col">
-                <p className="text-sm text-gray-500 dark:text-gray-400">{t("currency")}:</p>
-                <p className="text-lg font-medium text-gray-900 dark:text-white">{profile.currency || t("unknown")}</p>
-              </div>
-              {profile.user_type === "I" && profile.individual && (
-                <>
-                  <div className="flex flex-col">
-                    <p className="text-sm text-gray-500 dark:text-gray-400">{t("birthdate")}:</p>
-                    <p className="text-lg font-medium text-gray-900 dark:text-white">
-                      {profile.individual.birthdate || t("unknown")}
-                    </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone={legal ? "violet" : "brand"}>{legal ? t("auth.legal_entity") : t("auth.individual")}</Badge>
+            {balance && (
+              <Badge tone="green">
+                {t("nav.balance")}: {formatMoney(balance.balance || 0)}
+              </Badge>
+            )}
+          </div>
+        </div>
+      </Card>
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className="space-y-6 lg:col-span-2">
+          <Card>
+            <CardHeader
+              title={t("profile_section")}
+              description={t("profile_page.personal_hint")}
+              icon={LuUser}
+              actions={!editMode && <Button variant="secondary" size="sm" icon={LuPencil} onClick={() => setEditMode(true)}>{t("edit_button")}</Button>}
+            />
+            {editMode ? (
+              <form onSubmit={handleUpdateProfile}>
+                <CardBody className="space-y-6">
+                  <div className="grid gap-5 sm:grid-cols-3">
+                    <Field label={t("last_name")} htmlFor="last_name" required><Input {...input("last_name")} /></Field>
+                    <Field label={t("first_name")} htmlFor="first_name" required><Input {...input("first_name")} /></Field>
+                    <Field label={t("surname")} htmlFor="surname" required><Input {...input("surname")} /></Field>
                   </div>
-                  <div className="flex flex-col">
-                    <p className="text-sm text-gray-500 dark:text-gray-400">{t("JShShIR")}:</p>
-                    <p className="text-lg font-medium text-gray-900 dark:text-white">
-                      {profile.individual.JShShIR || t("unknown")}
-                    </p>
+                  <div className="grid gap-5 sm:grid-cols-2">
+                    <Field label={t("email")} htmlFor="email" hint={t("profile_page.email_locked")}><Input {...input("email")} type="email" disabled /></Field>
+                    <Field label={t("phone_1")} htmlFor="phone_1" required><Input {...input("phone_1")} type="tel" /></Field>
+                    <Field label={t("gender")} htmlFor="gender">
+                      <Select {...input("gender")}>
+                        <option value="">{t("gender_placeholder")}</option>
+                        <option value="M">{t("gender_male")}</option>
+                        <option value="F">{t("gender_female")}</option>
+                      </Select>
+                    </Field>
+                    {!legal && <Field label={t("birthdate")} htmlFor="individual.birthdate" required><Input {...input("individual.birthdate")} type="date" /></Field>}
                   </div>
-                  <div className="flex flex-col">
-                    <p className="text-sm text-gray-500 dark:text-gray-400">{t("passport_seria")} {t("passport_number")}:</p>
-                    <p className="text-lg font-medium text-gray-900 dark:text-white">
-                      {profile.individual.passport_seria} {profile.individual.passport_number}
-                    </p>
+                  <div className="border-t border-slate-100 pt-6 dark:border-slate-800">
+                    <p className="mb-4 text-sm font-semibold text-slate-900 dark:text-white">{t("profile_page.address")}</p>
+                    <div className="grid gap-5 sm:grid-cols-3">
+                      <Field label={t("country")} htmlFor="country">{geoSelect("country", countries, t("country_placeholder"))}</Field>
+                      <Field label={t("city_region")} htmlFor="city_region">{geoSelect("city_region", cities, t("city_region_placeholder"), !formData.country)}</Field>
+                      <Field label={t("district")} htmlFor="district">{geoSelect("district", districts, t("district_placeholder"), !formData.city_region)}</Field>
+                    </div>
+                    <div className="mt-5 grid gap-5 sm:grid-cols-[1fr_160px]">
+                      <Field label={t("address_1")} htmlFor="address_1"><Input {...input("address_1")} /></Field>
+                      <Field label={t("zip_code")} htmlFor="zip_code"><Input {...input("zip_code")} /></Field>
+                    </div>
                   </div>
-                  <div className="flex flex-col">
-                    <p className="text-sm text-gray-500 dark:text-gray-400">{t("given_by")}:</p>
-                    <p className="text-lg font-medium text-gray-900 dark:text-white">
-                      {profile.individual.given_by || t("unknown")}
-                    </p>
-                  </div>
-                  <div className="flex flex-col">
-                    <p className="text-sm text-gray-500 dark:text-gray-400">{t("passport_expire_date")}:</p>
-                    <p className="text-lg font-medium text-gray-900 dark:text-white">
-                      {profile.individual.passport_expire_date || t("unknown")}
-                    </p>
-                  </div>
-                </>
-              )}
-              {profile.user_type === "L" && profile.legal_entity && (
-                <>
-                  <div className="flex flex-col">
-                    <p className="text-sm text-gray-500 dark:text-gray-400">{t("company_name")}:</p>
-                    <p className="text-lg font-medium text-gray-900 dark:text-white">
-                      {profile.legal_entity.company_name || t("unknown")}
-                    </p>
-                  </div>
-                  <div className="flex flex-col">
-                    <p className="text-sm text-gray-500 dark:text-gray-400">{t("bank_name")}:</p>
-                    <p className="text-lg font-medium text-gray-900 dark:text-white">
-                      {profile.legal_entity.bank_name || t("unknown")}
-                    </p>
-                  </div>
-                  <div className="flex flex-col">
-                    <p className="text-sm text-gray-500 dark:text-gray-400">{t("account_number")}:</p>
-                    <p className="text-lg font-medium text-gray-900 dark:text-white">
-                      {profile.legal_entity.account_number || t("unknown")}
-                    </p>
-                  </div>
-                  <div className="flex flex-col">
-                    <p className="text-sm text-gray-500 dark:text-gray-400">{t("INN")}:</p>
-                    <p className="text-lg font-medium text-gray-900 dark:text-white">
-                      {profile.legal_entity.INN || t("unknown")}
-                    </p>
-                  </div>
-                  <div className="flex flex-col">
-                    <p className="text-sm text-gray-500 dark:text-gray-400">{t("MFO")}:</p>
-                    <p className="text-lg font-medium text-gray-900 dark:text-white">
-                      {profile.legal_entity.MFO || t("unknown")}
-                    </p>
-                  </div>
-                  <div className="flex flex-col">
-                    <p className="text-sm text-gray-500 dark:text-gray-400">{t("OKED")}:</p>
-                    <p className="text-lg font-medium text-gray-900 dark:text-white">
-                      {profile.legal_entity.OKED || t("unknown")}
-                    </p>
-                  </div>
-                </>
-              )}
-            </div>
+                  {!legal && (
+                    <div className="border-t border-slate-100 pt-6 dark:border-slate-800">
+                      <p className="mb-4 text-sm font-semibold text-slate-900 dark:text-white">{t("profile_page.documents")}</p>
+                      <div className="grid gap-5 sm:grid-cols-2">
+                        <Field label={t("JShShIR")} htmlFor="individual.JShShIR" required><Input {...input("individual.JShShIR")} inputMode="numeric" maxLength={14} className="tabular" /></Field>
+                        <div className="grid grid-cols-[90px_1fr] gap-3">
+                          <Field label={t("passport_seria")} htmlFor="individual.passport_seria"><Input {...input("individual.passport_seria")} maxLength={2} className="uppercase" /></Field>
+                          <Field label={t("passport_number")} htmlFor="individual.passport_number"><Input {...input("individual.passport_number")} inputMode="numeric" maxLength={7} className="tabular" /></Field>
+                        </div>
+                        <Field label={t("given_by")} htmlFor="individual.given_by"><Input {...input("individual.given_by")} /></Field>
+                        <Field label={t("passport_expire_date")} htmlFor="individual.passport_expire_date"><Input {...input("individual.passport_expire_date")} type="date" /></Field>
+                      </div>
+                    </div>
+                  )}
+                </CardBody>
+                <div className="flex justify-end gap-2 border-t border-slate-100 bg-slate-50/60 px-6 py-4 dark:border-slate-800 dark:bg-slate-900">
+                  <Button variant="secondary" onClick={cancelEdit}>{t("cancel_button")}</Button>
+                  <Button type="submit" icon={LuCheck} loading={saving}>{t("update_button")}</Button>
+                </div>
+              </form>
+            ) : (
+              <CardBody className="py-2">
+                <dl className="divide-y divide-slate-100 dark:divide-slate-800">
+                  <DetailRow label={t("profile_page.full_name")}>{value(fullName)}</DetailRow>
+                  <DetailRow label={t("email")}>{value(profile.email)}</DetailRow>
+                  <DetailRow label={t("phone_1")}>{value(profile.phone_1)}</DetailRow>
+                  <DetailRow label={t("gender")}>{profile.gender === "M" ? t("gender_male") : profile.gender === "F" ? t("gender_female") : value(null)}</DetailRow>
+                  {!legal && <DetailRow label={t("birthdate")}>{ind.birthdate ? formatDate(ind.birthdate) : value(null)}</DetailRow>}
+                  <DetailRow label={t("profile_page.address")}>
+                    {[profile.address_1, getDistrictName(profile.district), getCityName(profile.city_region), getCountryName(profile.country)].filter((x) => x && x !== t("unknown")).join(", ") || value(null)}
+                  </DetailRow>
+                  <DetailRow label={t("zip_code")}>{value(profile.zip_code)}</DetailRow>
+                </dl>
+              </CardBody>
+            )}
+          </Card>
+
+          {!editMode && (
+            <Card>
+              <CardHeader title={legal ? t("profile_page.company") : t("profile_page.documents")} icon={legal ? LuBuilding2 : LuContact} />
+              <CardBody className="py-2">
+                <dl className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {legal ? (
+                    <>
+                      <DetailRow label={t("company_name")}>{value(le.company_name)}</DetailRow>
+                      <DetailRow label={t("bank_name")}>{value(le.bank_name)}</DetailRow>
+                      <DetailRow label={t("account_number")}><span className="tabular">{value(le.account_number)}</span></DetailRow>
+                      <DetailRow label={t("INN")}><span className="tabular">{value(le.INN)}</span></DetailRow>
+                      <DetailRow label={t("MFO")}><span className="tabular">{value(le.MFO)}</span></DetailRow>
+                      <DetailRow label={t("OKED")}><span className="tabular">{value(le.OKED)}</span></DetailRow>
+                    </>
+                  ) : (
+                    <>
+                      <DetailRow label={t("JShShIR")}><span className="tabular">{value(ind.JShShIR)}</span></DetailRow>
+                      <DetailRow label={`${t("passport_seria")} / ${t("passport_number")}`}><span className="tabular">{value([ind.passport_seria, ind.passport_number].filter(Boolean).join(" "))}</span></DetailRow>
+                      <DetailRow label={t("given_by")}>{value(ind.given_by)}</DetailRow>
+                      <DetailRow label={t("passport_expire_date")}>{ind.passport_expire_date ? formatDate(ind.passport_expire_date) : value(null)}</DetailRow>
+                    </>
+                  )}
+                </dl>
+              </CardBody>
+            </Card>
           )}
         </div>
-      )}
 
-      {balance && (
-        <div className="rounded-2xl bg-white p-8 shadow-lg dark:bg-gray-800 transform transition-all duration-300 hover:shadow-xl">
-          <h3 className="mb-6 text-2xl font-semibold text-gray-800 dark:text-white">{t("balance_section")}</h3>
-          <div className="flex flex-col">
-            <p className="text-sm text-gray-500 dark:text-gray-400">{t("current_balance")}:</p>
-            <p className="text-2xl font-bold text-blue-600 dark:text-blue-400">
-              {balance.balance ? `${balance.balance} ${balance.currency || "UZS"}` : "0 UZS"}
-            </p>
-          </div>
+        <div className="space-y-6">
+          <Card>
+            <CardHeader title={t("balance_section")} icon={LuWallet} />
+            <CardBody>
+              <p className="text-sm text-slate-500 dark:text-slate-400">{t("current_balance")}</p>
+              <p className="tabular mt-1 text-2xl font-semibold text-slate-900 dark:text-white">{formatMoney(balance?.balance || 0)}</p>
+              <Button to="/admin/payments" variant="secondary" block className="mt-4" icon={LuPlus}>{t("dashboard_page.top_up")}</Button>
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader title={t("profile_page.security")} icon={LuShieldCheck} />
+            <CardBody className="space-y-3">
+              <p className="text-sm text-slate-500 dark:text-slate-400">{t("profile_page.password_hint")}</p>
+              {resetSent ? (
+                <Alert tone="success">{t("auth.check_email")}</Alert>
+              ) : (
+                <Button variant="secondary" block icon={LuKeyRound} onClick={sendPasswordReset}>{t("profile_page.change_password")}</Button>
+              )}
+            </CardBody>
+          </Card>
         </div>
-      )}
-
-      <div className="mt-8 text-center text-sm text-gray-500 dark:text-gray-400">
-        {t("footer")}
       </div>
-    </div>
+    </>
   );
 };
 

@@ -1,215 +1,121 @@
-import React, { useState, useEffect } from "react";
-import { FaEye, FaEyeSlash } from "react-icons/fa";
+import React, { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
+import { LuArrowLeft, LuCheck, LuEye, LuEyeOff, LuKeyRound, LuLock } from "react-icons/lu";
+import AuthShell from "layouts/auth/AuthShell";
+import { Alert, Button, cn, Field } from "components/ui";
+import { authApi, getErrorMessage } from "service/api";
+
+/** Parol talablari — foydalanuvchi yozayotganda jonli belgilanadi. */
+const useRules = (password, t) => [
+  { ok: password.length >= 8, text: t("reset.v_length") },
+  { ok: /\d/.test(password), text: t("reset.v_digit") },
+];
 
 const Resetpassword = () => {
-  const apiUrl = process.env.REACT_APP_API_URL;
-  const [showPassword, setShowPassword] = useState(false);
-  const [inputValue, setInputValue] = useState("");
-  const [error, setError] = useState("");
-  const [apiMessage, setApiMessage] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const location = useLocation();
-  const queryParams = new URLSearchParams(location.search);
-  const uid = queryParams.get("uid");
-  const token = queryParams.get("token");
+  const { t } = useTranslation();
   const navigate = useNavigate();
-  const [isDarkMode, setIsDarkMode] = useState(
-    document.body.classList.contains("dark")
-  );
+  const params = new URLSearchParams(useLocation().search);
+  const uid = params.get("uid");
+  const token = params.get("token");
+  const [password, setPassword] = useState("");
+  const [visible, setVisible] = useState(false);
+  const [touched, setTouched] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [result, setResult] = useState(null); // { ok, message }
+  const rules = useRules(password, t);
+  const valid = rules.every((r) => r.ok);
 
   useEffect(() => {
-    if (!uid || !token) {
-      navigate("/auth/sign-in");
-    }
-  }, [uid, token, navigate]); // ✅ navigate qo‘shildi
+    if (!uid || !token) navigate("/auth/sign-in");
+  }, [uid, token, navigate]);
 
-  useEffect(() => {
-    const observer = new MutationObserver(() => {
-      const dark = document.body.classList.contains("dark");
-      setIsDarkMode(dark);
-    });
-
-    observer.observe(document.body, {
-      attributes: true,
-      attributeFilter: ["class"],
-    });
-
-    return () => observer.disconnect(); // Cleanup
-  }, []);
-
-  // ✅ Validatsiya funksiyasi
-  const validatePassword = (password) => {
-    if (!password) {
-      return "Password is required";
-    }
-    if (password.length < 8) {
-      return "Password must be at least 8 characters";
-    }
-    if (!/\d/.test(password)) {
-      return "Password must contain at least one number";
-    }
-    return "";
-  };
-
-  const handleInputChange = (e) => {
-    setInputValue(e.target.value);
-    setError(validatePassword(e.target.value));
-    setApiMessage("");
-  };
-
-  const resetPassword = async (e) => {
-    e.preventDefault();
-
-    // Avval inputni validatsiya qilamiz
-    const validationError = validatePassword(inputValue);
-    if (validationError) {
-      setError(validationError);
-      return;
-    }
-    if (!uid || !token) {
-      navigate("/auth/sign-in");
-      return;
-    }
-
-    setError("");
-    setIsSubmitting(true);
-    setApiMessage("");
-
-    try {
-      const response = await fetch(
-        `${apiUrl}auth/reset-password/?uid=${uid}&token=${token}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ new_password: inputValue }),
-          redirect: "follow",
-        }
-      );
-
-      const result = await response.json();
-
-      if (!response.ok) {
-        setApiMessage(result.message || "Something went wrong");
-      } else {
-        setApiMessage("Password reset successfully!");
-        // ✅ parolni parametr sifatida yuborish kerak
-        getToken(inputValue);
-      }
-    } catch (error) {
-      setApiMessage("Network error, please try again.");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  // ✅ Parol parametr bilan ishlaydigan login funksiyasi
-  async function getToken(password) {
+  // Parol tiklangach, shu brauzerda email saqlangan bo'lsa avtomatik kiramiz;
+  // aks holda (havola boshqa qurilmada ochilgan) kirish sahifasiga yuboramiz.
+  const signInWithNewPassword = async () => {
     const email = localStorage.getItem("reset-email");
-    if (!email) return;
-
+    localStorage.removeItem("reset-email");
+    if (!email) return navigate("/auth/sign-in");
     try {
-      const response = await fetch(`${apiUrl}auth/token/`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ email, password }),
-        redirect: "follow",
-      });
-
-      if (response.ok) {
-        const result = await response.json();
-        localStorage.removeItem("reset-email");
-        localStorage.setItem("access_token", result.access);
-        localStorage.setItem("refresh_token", result.refresh);
-        if(localStorage.getItem("access_token")){
-          navigate("/admin/default");
-        }else{
-          navigate("/auth/sign-in");
-        }
-      } else {
-        const errorData = await response.json();
-        console.error("Login failed:", errorData);
-      }
-    } catch (error) {
-      console.error("Network error:", error);
+      await authApi.login(email, password);
+      navigate("/admin/default");
+    } catch (e) {
+      navigate("/auth/sign-in");
     }
-  }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setTouched(true);
+    if (!password) return setResult({ ok: false, message: t("reset.v_required") });
+    if (!valid) return;
+    setSubmitting(true);
+    setResult(null);
+    try {
+      await authApi.resetPassword(uid, token, password);
+      setResult({ ok: true, message: t("reset.success") });
+      await signInWithNewPassword();
+    } catch (err) {
+      setResult({ ok: false, message: getErrorMessage(err, t("reset.error")) });
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   return (
-    <div
-      className={`${isDarkMode ? "bg-gray-900" : "bg-gray-100"
-        } min-h-screen flex items-center justify-center px-4 transition-colors duration-300`}
-    >
-      <div
-        className={`${isDarkMode ? "bg-gray-800 text-white" : "bg-white text-gray-800"
-          } w-full max-w-md shadow-xl rounded-xl p-8 transition-colors duration-300`}
-      >
-        <h2 className="text-2xl font-semibold mb-6 text-center">
-          Reset Password
-        </h2>
+    <AuthShell>
+      <span className="mb-6 flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-50 text-brand-600 ring-8 ring-brand-50/50 dark:bg-brand-500/10 dark:text-brand-300 dark:ring-brand-500/5">
+        <LuKeyRound className="h-6 w-6" />
+      </span>
+      <h1 className="text-[28px] font-semibold leading-tight">{t("reset.title")}</h1>
+      <p className="mt-2 text-slate-500 dark:text-slate-400">{t("reset.subtitle")}</p>
 
-        <form className="space-y-5" onSubmit={resetPassword} noValidate>
+      <form onSubmit={handleSubmit} noValidate className="mt-8 space-y-5">
+        {result && <Alert tone={result.ok ? "success" : "danger"}>{result.message}</Alert>}
+        <Field label={t("reset.new_password")} htmlFor="new-password">
           <div className="relative">
-            <label
-              htmlFor="newPassword"
-              className="block text-sm font-medium mb-1"
-            >
-              New Password
-            </label>
+            <LuLock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
-              type={showPassword ? "text" : "password"}
-              id="newPassword"
-              name="newPassword"
-              placeholder="Enter new password"
-              value={inputValue}
-              onChange={handleInputChange}
-              className={`w-full px-4 py-3 pr-12 border rounded-lg shadow-sm focus:outline-none transition ${isDarkMode
-                  ? "bg-gray-700 text-white border-gray-600 focus:ring-2 focus:ring-blue-400"
-                  : "bg-white text-gray-900 border-gray-300 focus:ring-2 focus:ring-blue-500"
-                }`}
+              id="new-password"
+              type={visible ? "text" : "password"}
+              value={password}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                setResult(null);
+              }}
+              placeholder={t("reset.placeholder")}
+              autoComplete="new-password"
+              autoFocus
+              className={cn("form-input pl-10 pr-11", touched && !valid && "form-input-error")}
             />
             <button
               type="button"
-              onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-3 top-[38px] text-gray-500 hover:text-gray-700"
-              tabIndex={-1}
+              onClick={() => setVisible((v) => !v)}
+              className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+              aria-label={visible ? t("auth.hide_password") : t("auth.show_password")}
             >
-              {showPassword ? (
-                <FaEyeSlash className="w-5 h-5" />
-              ) : (
-                <FaEye className="w-5 h-5" />
-              )}
+              {visible ? <LuEyeOff className="h-4 w-4" /> : <LuEye className="h-4 w-4" />}
             </button>
           </div>
-
-          {error && <p className="text-red-500 text-sm mt-1">{error}</p>}
-
-          {apiMessage && (
-            <p
-              className={`text-sm mt-1 ${apiMessage.includes("success")
-                  ? "text-green-500"
-                  : "text-red-500"
-                }`}
-            >
-              {apiMessage}
-            </p>
-          )}
-
-          <button
-            type="submit"
-            disabled={!!error || isSubmitting}
-            className={`w-full font-semibold py-3 rounded-lg transition ${!!error || isSubmitting
-                ? "bg-gray-400 cursor-not-allowed"
-                : "bg-blue-600 hover:bg-blue-700 text-white"
-              }`}
-          >
-            {isSubmitting ? "Please wait..." : "Reset Password"}
-          </button>
-        </form>
-      </div>
-    </div>
+        </Field>
+        <ul className="space-y-1.5">
+          {rules.map((rule) => (
+            <li key={rule.text} className={cn("flex items-center gap-2 text-sm", rule.ok ? "text-emerald-600 dark:text-emerald-400" : touched ? "text-red-600 dark:text-red-400" : "text-slate-500")}>
+              <span className={cn("flex h-4 w-4 items-center justify-center rounded-full", rule.ok ? "bg-emerald-100 dark:bg-emerald-500/15" : "bg-slate-100 dark:bg-slate-800")}>
+                {rule.ok && <LuCheck className="h-3 w-3" />}
+              </span>
+              {rule.text}
+            </li>
+          ))}
+        </ul>
+        <Button type="submit" size="lg" block loading={submitting}>
+          {t("reset.submit")}
+        </Button>
+        <Button to="/auth/sign-in" variant="ghost" block icon={LuArrowLeft}>
+          {t("reset.back_to_sign_in")}
+        </Button>
+      </form>
+    </AuthShell>
   );
 };
 
