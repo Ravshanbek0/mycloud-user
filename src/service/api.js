@@ -231,6 +231,23 @@ export const orderApi = {
   services: (params) => api.get("order-services/auth-user-order-service/list", { params }),
   service: (id) => api.get(`order-services/auth-user-order-service/${id}`),
   cancelService: (id) => api.post(`order-services/auth-user-order-service/${id}/cancel/`),
+  /** Uzaytirish variantlari: { options: [{ plan, period_months, discount, monthly_price, total }] } */
+  renewOptions: (id) => api.get(`order-services/auth-user-order-service/${id}/renew/`),
+  /** Uzaytirish buyurtmasi + hisob-faktura; payFromBalance=true bo'lsa darhol balansdan to'lanadi */
+  renew: (id, periodMonths, payFromBalance) =>
+    api.post(`order-services/auth-user-order-service/${id}/renew/`, {
+      period_months: periodMonths,
+      pay_from_balance: payFromBalance,
+    }),
+  setAutoRenew: (id, enabled) =>
+    api.post(`order-services/auth-user-order-service/${id}/auto-renew/`, { enabled }),
+};
+
+export const notificationApi = {
+  list: (params) => api.get("notifications/", { params: { limit: 20, ...params } }),
+  unreadCount: () => api.get("notifications/unread-count/"),
+  markRead: (id) => api.post(`notifications/${id}/read/`),
+  markAllRead: () => api.post("notifications/read-all/"),
 };
 
 export const billingApi = {

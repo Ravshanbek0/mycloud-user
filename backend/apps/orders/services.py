@@ -126,16 +126,24 @@ def cancel_service(service: OrderService) -> OrderService:
     service.save(update_fields=["status", "updated_at"])
 
     order = service.order
-    recalculate(order)
-    if not order.order_services.exclude(status=OrderService.Status.CANCELED).exists():
+    if order.order_services.exclude(status=OrderService.Status.CANCELED).exists():
+        recalculate(order)
+    else:
+        # Oxirgi xizmat bekor qilindi: summalarni nolga tushirmaymiz — bekor qilingan buyurtma va
+        # hisob-faktura tarixda asl summasi bilan qoladi.
         order.status = Order.Status.CANCELLED
         order.save(update_fields=["status", "updated_at"])
         Invoice.objects.filter(order=order, status=Invoice.Status.UNPAID).update(status=Invoice.Status.CANCELLED)
+        # To'lanmay bekor qilingan buyurtma kupon limitini band qilib turmasin
+        if order.coupon_id:
+            Coupon.objects.filter(pk=order.coupon_id, used_count__gt=0).update(used_count=F("used_count") - 1)
     return service
 
 
 @transaction.atomic
 def cancel_order(order: Order) -> Order:
+    if order.renewal_of_id:
+        return _cancel_renewal_order(order)
     for service in order.order_services.filter(status=OrderService.Status.PENDING):
         cancel_service(service)
     order.refresh_from_db()
@@ -149,8 +157,112 @@ def activate_order(order: Order) -> None:
     today = timezone.localdate()
     order.status = Order.Status.PAID
     order.save(update_fields=["status", "updated_at"])
+    if order.renewal_of_id:
+        _extend_service(order)
+        return
     for service in order.order_services.filter(status=OrderService.Status.PENDING):
         service.status = OrderService.Status.ACTIVE
         service.activation_date = today
         service.renewal_date = add_months(today, service.period_months)
         service.save(update_fields=["status", "activation_date", "renewal_date", "updated_at"])
+
+
+# --------------------------------------------------------------------------- uzaytirish
+RENEWABLE = (OrderService.Status.ACTIVE, OrderService.Status.EXPIRED)
+
+
+def renewal_options(service: OrderService) -> list[dict]:
+    """Xizmatni uzaytirish variantlari: shu tarifning faol davrlari, joriy katalog narxida."""
+    tariff = service.plan.tariff
+    if not tariff.is_active:
+        return []
+    options = []
+    for plan in Plan.objects.filter(tariff=tariff, is_active=True).order_by("period_months"):
+        try:
+            priced = price_config(plan, service.config)
+        except ValidationError:
+            continue  # masalan, xizmatdagi OT yoki qo'shimcha endi faol emas
+        options.append({
+            "plan": plan.id, "period_months": plan.period_months, "discount": plan.discount,
+            "monthly_price": str(priced.monthly_price), "total": str(priced.total(plan.period_months)),
+        })
+    return options
+
+
+def pending_renewal(service: OrderService) -> Order | None:
+    return (
+        Order.objects.filter(renewal_of=service, status=Order.Status.PENDING)
+        .select_related("invoice").order_by("-id").first()
+    )
+
+
+def _cancel_renewal_order(order: Order) -> Order:
+    from apps.billing.models import Invoice
+
+    order = Order.objects.select_for_update().get(pk=order.pk)
+    if order.status != Order.Status.PENDING:
+        raise Conflict("Faqat to'lanmagan uzaytirish buyurtmasini bekor qilish mumkin.")
+    order.status = Order.Status.CANCELLED
+    order.save(update_fields=["status", "updated_at"])
+    Invoice.objects.filter(order=order, status=Invoice.Status.UNPAID).update(status=Invoice.Status.CANCELLED)
+    return order
+
+
+@transaction.atomic
+def create_renewal(service: OrderService, *, period_months: int, payment_method: str = "balance",
+                   pay_now: bool = False) -> Order:
+    """
+    Xizmatni uzaytirish uchun buyurtma + hisob-faktura yaratadi. To'langach (`activate_order`)
+    xizmatning `renewal_date` sanasi `period_months` oyga suriladi.
+
+    Bitta xizmatda bir vaqtda faqat bitta to'lanmagan uzaytirish bo'ladi: yangisi eskisini bekor qiladi.
+    `pay_now=True` — darhol balansdan to'lanadi; mablag' yetmasa (402) hech narsa saqlanmaydi.
+    """
+    from apps.billing.services import create_invoice_for_order, pay_invoice_from_balance
+
+    service = OrderService.objects.select_for_update().select_related("plan__tariff").get(pk=service.pk)
+    if service.status not in RENEWABLE:
+        raise Conflict("Faqat faol yoki muddati tugagan xizmatni uzaytirish mumkin.")
+    option = next((o for o in renewal_options(service) if o["period_months"] == period_months), None)
+    if option is None:
+        raise ValidationError({"period_months": "Bu muddat uchun tarif mavjud emas."})
+
+    for old in Order.objects.filter(renewal_of=service, status=Order.Status.PENDING):
+        _cancel_renewal_order(old)
+
+    total = Decimal(option["total"])
+    order = Order.objects.create(
+        user=service.user, user_order_number=_next_number(service.user), payment_method=payment_method,
+        reason=f"Uzaytirish: {service.tariff_name} #{service.pk}", renewal_of=service,
+        renewal_months=period_months, subtotal=total, total_cost=total,
+    )
+    create_invoice_for_order(order)
+    if pay_now:
+        pay_invoice_from_balance(order.invoice)
+        order.refresh_from_db()
+    return order
+
+
+def _extend_service(order: Order) -> None:
+    from apps.notifications.services import Kind, Level, notify
+
+    service = OrderService.objects.select_for_update().get(pk=order.renewal_of_id)
+    today = timezone.localdate()
+    # Faol xizmat muddati oxiridan davom etadi; muddati o'tgan bo'lsa — bugundan boshlanadi
+    base = service.renewal_date if service.renewal_date and service.renewal_date >= today else today
+    service.renewal_date = add_months(base, order.renewal_months)
+    service.status = OrderService.Status.ACTIVE
+    service.activation_date = service.activation_date or today
+    service.save(update_fields=["renewal_date", "status", "activation_date", "updated_at"])
+    notify(service.user_id, Kind.SERVICE_RENEWED, level=Level.SUCCESS, link=f"/admin/order-services/{service.pk}",
+           service=service.tariff_name, months=order.renewal_months, date=service.renewal_date.isoformat())
+
+
+@transaction.atomic
+def set_auto_renew(service: OrderService, enabled: bool) -> OrderService:
+    service = OrderService.objects.select_for_update().get(pk=service.pk)
+    if service.status == OrderService.Status.CANCELED:
+        raise Conflict("Bekor qilingan xizmat uchun sozlamani o'zgartirib bo'lmaydi.")
+    service.invoice_option = OrderService.InvoiceOption.AUTO if enabled else OrderService.InvoiceOption.MANUAL
+    service.save(update_fields=["invoice_option", "updated_at"])
+    return service

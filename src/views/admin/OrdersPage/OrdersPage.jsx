@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { toast } from "react-toastify";
-import { LuChevronDown, LuPackage, LuPlus, LuXCircle } from "react-icons/lu";
+import { LuChevronDown, LuPackage, LuPlus, LuRefreshCw, LuXCircle } from "react-icons/lu";
 import { Badge, Button, Card, cn, EmptyState, Modal, PageHeader, Skeleton, StatusBadge } from "components/ui";
 import { serviceIcon } from "views/admin/services";
 import { formatDateTime, formatMoney, getErrorMessage, listFrom, orderApi } from "service/api";
@@ -12,6 +12,21 @@ const OrderDetails = ({ details, onCancel, cancellingId }) => {
   return (
     <div className="animate-fade-in border-t border-slate-100 bg-slate-50/60 px-5 py-4 dark:border-slate-800 dark:bg-slate-800/20 sm:px-6">
       <ul className="divide-y divide-slate-200/70 dark:divide-slate-800">
+        {details.renewal && (
+          <li className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-brand-600 ring-1 ring-slate-200 dark:bg-slate-900 dark:text-brand-300 dark:ring-slate-700">
+              <LuRefreshCw className="h-4 w-4" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <Link to={`/admin/order-services/${details.renewal.service}`} className="font-medium text-slate-900 hover:text-brand-600 dark:text-white dark:hover:text-brand-300">
+                {details.renewal.tariff_name}
+              </Link>
+              <p className="tabular text-xs text-slate-500 dark:text-slate-400">
+                {t("renewal.order_line", { period: t("duration_period", { count: Number(details.renewal.months) || 1 }) })}
+              </p>
+            </div>
+          </li>
+        )}
         {details.order_services.map((service) => {
           const Icon = serviceIcon(service.service_type);
           return (
@@ -161,6 +176,7 @@ const OrdersPage = () => {
                         <span className="font-semibold text-slate-900 dark:text-white">
                           {t("orders.order")} #{order.user_order_number || order.id}
                         </span>
+                        {order.renewal && <Badge tone="brand">{t("renewal.badge")}</Badge>}
                         {Number(order.discount_amount) > 0 && <Badge tone="green">{order.coupon || t("discount")}</Badge>}
                       </span>
                       <span className="tabular block text-xs text-slate-500 dark:text-slate-400">{formatDateTime(order.order_date)}</span>

@@ -18,7 +18,8 @@ const exportCsv = (rows, t) => {
     t("payments_page.csv.status"), t("payments_page.csv.amount"), t("payments_page.csv.invoice")];
   const escape = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
   const lines = rows.map((p) =>
-    [p.id, p.date, describe(p, t), t(`payments_page.${p.type}`), t(p.status), p.amount, p.invoice_number || ""]
+    [p.id, p.date, describe(p, t) + (affectsBalance(p) ? "" : ` (${PROVIDER_NAMES[p.provider] || p.provider})`),
+      t(`payments_page.${p.type}`), t(p.status), p.amount, p.invoice_number || ""]
       .map(escape)
       .join(",")
   );
@@ -114,8 +115,8 @@ const Payments = () => {
       <PaymentResultNotice />
       {error && <Alert tone="danger" className="mb-6">{error}</Alert>}
 
-      <div className="grid gap-6 lg:grid-cols-[360px_minmax(0,1fr)]">
-        <div className="space-y-6">
+      <div className="grid gap-6 xl:grid-cols-[360px_minmax(0,1fr)]">
+        <div className="grid items-start gap-6 md:grid-cols-2 xl:grid-cols-1">
           {/* Balans kartasi */}
           <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-logo via-brand-900 to-brand-700 p-6 text-white shadow-pop">
             <div className="absolute -right-10 -top-10 h-40 w-40 rounded-full bg-white/10 blur-2xl" />
@@ -225,45 +226,74 @@ const Payments = () => {
                 {currentPayments.map((payment) => {
                   const incoming = payment.type === "incoming";
                   const failed = payment.status === "failed";
+                  // Click/Payme kartasi orqali to'g'ridan-to'g'ri to'langan invoys: balansdan yechilmagan
+                  const viaCard = !incoming && payment.status === "completed" && !affectsBalance(payment);
+                  const providerName = PROVIDER_NAMES[payment.provider] || payment.provider;
                   return (
                     <li key={payment.id} className="flex items-center gap-4 px-5 py-3.5 sm:px-6">
                       <span
                         className={cn(
                           "flex h-10 w-10 shrink-0 items-center justify-center rounded-full",
-                          incoming ? "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400" : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+                          incoming
+                            ? "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400"
+                            : viaCard
+                              ? "bg-sky-50 text-sky-600 dark:bg-sky-500/10 dark:text-sky-400"
+                              : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
                         )}
                       >
-                        {incoming ? <LuArrowDownLeft className="h-[18px] w-[18px]" /> : <LuArrowUpRight className="h-[18px] w-[18px]" />}
+                        {incoming ? (
+                          <LuArrowDownLeft className="h-[18px] w-[18px]" />
+                        ) : viaCard ? (
+                          <LuCreditCard className="h-[18px] w-[18px]" />
+                        ) : (
+                          <LuArrowUpRight className="h-[18px] w-[18px]" />
+                        )}
                       </span>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium text-slate-900 dark:text-white">{describe(payment, t)}</p>
                         <p className="tabular flex flex-wrap items-center gap-x-2 text-xs text-slate-500 dark:text-slate-400">
                           {formatDateTime(payment.date)} · #{payment.id}
-                          {!affectsBalance(payment) && payment.status === "completed" && (
-                            <span>· {t("payments_page.paid_via", { provider: PROVIDER_NAMES[payment.provider] || payment.provider })}</span>
-                          )}
+                          {viaCard && <span>· {t("payments_page.card_paid", { provider: providerName })}</span>}
                         </p>
                       </div>
                       {payment.status !== "completed" && <StatusBadge status={payment.status} />}
-                      <span
-                        className={cn(
-                          "tabular whitespace-nowrap text-sm font-semibold",
-                          failed ? "text-slate-400 line-through" : incoming ? "text-emerald-600 dark:text-emerald-400" : "text-slate-900 dark:text-white"
+                      <div className="text-right">
+                        <span
+                          className={cn(
+                            "tabular block whitespace-nowrap text-sm font-semibold",
+                            failed
+                              ? "text-slate-400 line-through"
+                              : incoming
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : viaCard
+                                  ? "text-slate-500 dark:text-slate-400"
+                                  : "text-slate-900 dark:text-white"
+                          )}
+                        >
+                          {/* Karta orqali to'lovda ishora qo'yilmaydi: balans o'zgarmagan */}
+                          {incoming ? "+ " : viaCard ? "" : "− "}
+                          {formatMoney(payment.amount)}
+                        </span>
+                        {viaCard && (
+                          <span className="hidden text-[11px] font-medium text-sky-600 dark:text-sky-400 sm:block">{t("payments_page.card_badge")}</span>
                         )}
-                      >
-                        {incoming ? "+" : "−"} {formatMoney(payment.amount)}
-                      </span>
+                      </div>
                     </li>
                   );
                 })}
               </ul>
-              <div className="flex items-center justify-between border-t border-slate-100 px-5 py-3 text-sm dark:border-slate-800 sm:px-6">
+              <div className="flex items-center justify-between gap-4 border-t border-slate-100 px-5 py-3 text-sm dark:border-slate-800 sm:px-6">
                 <span className="text-slate-500 dark:text-slate-400">{t("payments_page.net_change")}</span>
                 <span className={cn("tabular font-semibold", totalAmount >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-slate-900 dark:text-white")}>
                   {totalAmount > 0 ? "+" : ""}
                   {formatMoney(totalAmount)}
                 </span>
               </div>
+              {currentPayments.some((p) => p.type === "outgoing" && p.status === "completed" && !affectsBalance(p)) && (
+                <p className="border-t border-slate-100 px-5 py-3 text-xs leading-relaxed text-slate-500 dark:border-slate-800 dark:text-slate-400 sm:px-6">
+                  {t("payments_page.ledger_note")}
+                </p>
+              )}
             </>
           ) : (
             <EmptyState icon={LuWallet} title={t("No payments found")} text={t("Get started by making your first payment")} />

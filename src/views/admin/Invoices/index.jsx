@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { LuCheckCircle2, LuChevronDown, LuClock, LuCreditCard, LuFileText, LuLandmark, LuReceipt, LuWallet } from "react-icons/lu";
+import { LuCheckCircle2, LuChevronDown, LuClock, LuCreditCard, LuFileText, LuLandmark, LuPrinter, LuReceipt, LuWallet } from "react-icons/lu";
 import PaymentResultNotice from "components/payment/PaymentResultNotice";
-import { Alert, Button, Card, ChoiceCard, cn, DetailRow, EmptyState, Modal, PageHeader, Skeleton, StatCard, StatusBadge, Tabs } from "components/ui";
+import InvoicePrintModal from "./InvoicePrint";
+import { Alert, Badge, Button, Card, ChoiceCard, cn, DetailRow, EmptyState, Modal, PageHeader, Skeleton, StatCard, StatusBadge, Tabs } from "components/ui";
 import { useShell } from "layouts/admin/ShellContext";
 import { billingApi, formatDate, formatMoney, getErrorMessage, listFrom } from "service/api";
 
@@ -107,7 +108,7 @@ const PayModal = ({ invoice, balance, paymentDemo, onClose, onPaid }) => {
   );
 };
 
-const InvoiceRow = ({ invoice, onPay }) => {
+const InvoiceRow = ({ invoice, onPay, onPrint }) => {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const unpaid = invoice.status === "unpaid";
@@ -115,13 +116,17 @@ const InvoiceRow = ({ invoice, onPay }) => {
 
   return (
     <li>
-      <div className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:gap-4 sm:px-6">
+      {/* Kabinet kontenti ~670-900px: amallar qatori faqat keng (xl) ekranda yonma-yon, aks holda pastda */}
+      <div className="flex flex-col gap-3 px-5 py-4 sm:px-6 xl:flex-row xl:items-center xl:gap-4">
         <button type="button" onClick={() => setOpen((v) => !v)} className="flex min-w-0 flex-1 items-center gap-4 text-left" aria-expanded={open}>
           <span className={cn("flex h-11 w-11 shrink-0 items-center justify-center rounded-xl", unpaid ? "bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400" : "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400")}>
             <LuFileText className="h-5 w-5" />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block font-semibold text-slate-900 dark:text-white">{invoice.number}</span>
+            <span className="flex flex-wrap items-center gap-2">
+              <span className="whitespace-nowrap font-semibold text-slate-900 dark:text-white">{invoice.number}</span>
+              {invoice.items.some((item) => item.renewal) && <Badge tone="brand">{t("renewal.badge")}</Badge>}
+            </span>
             <span className="tabular block text-xs text-slate-500 dark:text-slate-400">
               {t("invoices_page.order")} #{invoice.order_number} · {formatDate(invoice.invoice_date)}
             </span>
@@ -134,13 +139,16 @@ const InvoiceRow = ({ invoice, onPay }) => {
           </span>
           <LuChevronDown className={cn("h-4 w-4 shrink-0 text-slate-400 transition-transform", open && "rotate-180")} />
         </button>
-        <div className="flex items-center justify-between gap-4 sm:justify-end">
+        <div className="flex items-center justify-between gap-3 sm:justify-end sm:gap-4">
+          <Button variant="ghost" size="icon" onClick={() => onPrint(invoice)} aria-label={t("invoice_print.print")} title={t("invoice_print.print")}>
+            <LuPrinter className="h-4 w-4" />
+          </Button>
           <StatusBadge status={invoice.status} kind="invoice" />
           <span className="tabular w-36 text-right font-semibold text-slate-900 dark:text-white">{formatMoney(invoice.total)}</span>
           {unpaid ? (
             <Button size="sm" onClick={() => onPay(invoice)}>{t("invoices_page.pay_now")}</Button>
           ) : (
-            <span className="hidden w-[84px] sm:block" />
+            <span className="hidden w-[84px] xl:block" />
           )}
         </div>
       </div>
@@ -152,7 +160,9 @@ const InvoiceRow = ({ invoice, onPay }) => {
                 key={item.id}
                 label={
                   <Link to={`/admin/order-services/${item.id}`} className="hover:text-brand-600 dark:hover:text-brand-300">
-                    {item.plan?.tariff_name} · {t("duration_period", { count: item.plan?.period_months || 1 })}
+                    {item.renewal
+                      ? t("renewal.invoice_line", { name: item.plan?.tariff_name, period: t("duration_period", { count: item.plan?.period_months || 1 }) })
+                      : `${item.plan?.tariff_name} · ${t("duration_period", { count: item.plan?.period_months || 1 })}`}
                   </Link>
                 }
               >
@@ -181,6 +191,7 @@ const InvoicePage = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [paying, setPaying] = useState(null);
+  const [printing, setPrinting] = useState(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -241,7 +252,7 @@ const InvoicePage = () => {
         ) : visible.length ? (
           <ul className="divide-y divide-slate-100 dark:divide-slate-800">
             {visible.map((invoice) => (
-              <InvoiceRow key={invoice.id} invoice={invoice} onPay={setPaying} />
+              <InvoiceRow key={invoice.id} invoice={invoice} onPay={setPaying} onPrint={setPrinting} />
             ))}
           </ul>
         ) : (
@@ -252,6 +263,8 @@ const InvoicePage = () => {
           />
         )}
       </Card>
+
+      <InvoicePrintModal invoice={printing} onClose={() => setPrinting(null)} />
 
       <PayModal
         invoice={paying}

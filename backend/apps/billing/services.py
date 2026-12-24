@@ -45,10 +45,19 @@ def credit_balance(user, amount: Decimal, *, provider: str, description: str, ex
     locked = User.objects.select_for_update().get(pk=user.pk)
     locked.balance += amount
     locked.save(update_fields=["balance"])
-    return Transaction.objects.create(
+    tx = Transaction.objects.create(
         user=locked, kind=kind, direction=Transaction.Direction.INCOMING, amount=amount,
         balance_after=locked.balance, provider=provider, external_id=external_id, description=description,
     )
+    _notify_topup(tx)
+    return tx
+
+
+def _notify_topup(tx: Transaction) -> None:
+    from apps.notifications.services import Kind, Level, notify
+
+    notify(tx.user_id, Kind.BALANCE_TOPPED_UP, level=Level.SUCCESS, link="/admin/payments",
+           amount=tx.amount, balance=tx.balance_after, provider=tx.provider)
 
 
 @transaction.atomic
@@ -94,11 +103,27 @@ def mark_invoice_paid_externally(invoice: Invoice, *, provider: str, external_id
     return invoice
 
 
+# Invoys qaysi usulda to'langani -> buyurtmaning `payment_method` qiymati
+PAID_VIA_TO_METHOD = {"balance": "balance", "click": "click", "payme": "payme", "bank": "bank_transaction"}
+
+
 def _mark_paid(invoice: Invoice, via: str) -> None:
     invoice.status = Invoice.Status.PAID
     invoice.paid_at = timezone.now()
     invoice.paid_via = via
     invoice.save(update_fields=["status", "paid_at", "paid_via", "updated_at"])
+    # Buyurtma checkout'da bir usulni tanlab, keyin boshqasi bilan to'lanishi mumkin
+    # (masalan, Click tanlab, hisob-fakturalar sahifasidan balansdan to'lash). Haqiqiy usulni saqlaymiz.
+    method = PAID_VIA_TO_METHOD.get(via)
+    order = invoice.order
+    if method and order.payment_method != method:
+        order.payment_method = method
+        order.save(update_fields=["payment_method", "updated_at"])
+    if not order.renewal_of_id:  # uzaytirish uchun alohida "xizmat uzaytirildi" xabari yuboriladi
+        from apps.notifications.services import Kind, Level, notify
+
+        notify(invoice.user_id, Kind.INVOICE_PAID, level=Level.SUCCESS, link="/admin/services",
+               invoice=invoice.number, amount=invoice.total, via=via)
 
 
 @transaction.atomic
@@ -119,4 +144,5 @@ def confirm_pending_deposit(tx: Transaction, *, external_id: str = "") -> Transa
         tx.external_id = external_id
         fields.append("external_id")
     tx.save(update_fields=fields)
+    _notify_topup(tx)
     return tx

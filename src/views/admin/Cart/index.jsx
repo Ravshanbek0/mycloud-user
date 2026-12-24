@@ -9,9 +9,9 @@ import { useShell } from "layouts/admin/ShellContext";
 import { billingApi, cartApi, catalogApi, formatMoney, getErrorMessage, listFrom, orderApi } from "service/api";
 
 const PAYMENT_METHODS = [
+  { value: "balance", icon: LuWallet },
   { value: "click", icon: LuCreditCard },
   { value: "payme", icon: LuCreditCard },
-  { value: "balance", icon: LuWallet },
   { value: "bank_transaction", icon: LuLandmark },
 ];
 
@@ -54,9 +54,9 @@ const CartItem = ({ item, onEdit, onDelete, busy }) => {
         {details.length > 0 && (
           <dl className="mt-2 space-y-1 text-sm">
             {details.map((d) => (
-              <div key={d.label} className="flex gap-1.5">
-                <dt className="text-slate-500 dark:text-slate-400">{d.label}:</dt>
-                <dd className="truncate font-medium text-slate-700 dark:text-slate-200">{d.value}</dd>
+              <div key={d.label} className="flex min-w-0 gap-1.5">
+                <dt className="shrink-0 text-slate-500 dark:text-slate-400">{d.label}:</dt>
+                <dd className="min-w-0 break-all font-medium text-slate-700 dark:text-slate-200">{d.value}</dd>
               </div>
             ))}
           </dl>
@@ -93,6 +93,7 @@ const Cart = () => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [method, setMethod] = useState("click");
+  const [methodTouched, setMethodTouched] = useState(false);
   const [coupon, setCoupon] = useState("");
   const [appliedCoupon, setAppliedCoupon] = useState(null); // { code, discount_percent }
   const [couponError, setCouponError] = useState(null);
@@ -189,6 +190,12 @@ const Cart = () => {
   const total = subtotal - discount;
   const balanceShort = method === "balance" && balance !== null && Number(balance) < total;
 
+  // Foydalanuvchi o'zi tanlamaguncha: balans yetarli bo'lsa — balansdan, aks holda karta orqali
+  useEffect(() => {
+    if (methodTouched || balance === null) return;
+    setMethod(Number(balance) >= total && total > 0 ? "balance" : "click");
+  }, [balance, total, methodTouched]);
+
   /**
    * Bitta atomik so'rov: server savatdan buyurtma, xizmatlar va hisob-faktura yaratadi,
    * narxlarni o'zi hisoblaydi va savatni tozalaydi. Xato bo'lsa hech narsa o'zgarmaydi.
@@ -262,7 +269,7 @@ const Cart = () => {
 
       {error && <Alert tone="danger" className="mb-6" onClose={() => setError(null)}>{error}</Alert>}
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="space-y-6">
           <Card>
             <CardHeader
@@ -302,7 +309,10 @@ const Cart = () => {
                     <ChoiceCard
                       key={value}
                       selected={method === value}
-                      onClick={() => setMethod(value)}
+                      onClick={() => {
+                        setMethod(value);
+                        setMethodTouched(true);
+                      }}
                       icon={icon}
                       title={t(`pay_by_${value}`)}
                       description={value === "balance" && balance !== null ? `${t("nav.balance")}: ${formatMoney(balance)}` : t(`cart_page.method_${value}`)}
@@ -324,7 +334,7 @@ const Cart = () => {
         </div>
 
         <div>
-          <Card className="lg:sticky lg:top-24">
+          <Card className="xl:sticky xl:top-24">
             <CardHeader title={t("order_summary")} />
             <CardBody className="space-y-4">
               <dl className="space-y-2.5 text-sm">

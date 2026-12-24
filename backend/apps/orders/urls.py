@@ -18,4 +18,8 @@ order_services_urlpatterns = [
     opt_slash("auth-user-order-service/<int:pk>", views.OrderServiceDetailView.as_view(), name="order-service-detail"),
     opt_slash("auth-user-order-service/<int:pk>/cancel", views.OrderServiceCancelView.as_view(),
               name="order-service-cancel"),
+    opt_slash("auth-user-order-service/<int:pk>/renew", views.OrderServiceRenewView.as_view(),
+              name="order-service-renew"),
+    opt_slash("auth-user-order-service/<int:pk>/auto-renew", views.OrderServiceAutoRenewView.as_view(),
+              name="order-service-auto-renew"),
 ]

@@ -36,6 +36,7 @@ api_patterns = [
     path("order-services/", include((order_services_urlpatterns, "order_services"))),
     path("billing/", include(("apps.billing.urls", "billing"))),
     path("support/", include(("apps.support.urls", "support"))),
+    path("notifications/", include(("apps.notifications.urls", "notifications"))),
     opt_slash("dashboard/summary", DashboardSummaryView.as_view(), name="dashboard-summary"),
 ]
 

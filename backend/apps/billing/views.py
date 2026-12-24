@@ -29,7 +29,7 @@ class InvoiceListView(generics.ListAPIView):
     def get_queryset(self):
         if not self.request.user.is_authenticated:
             return Invoice.objects.none()
-        return Invoice.objects.filter(user=self.request.user).select_related("order")
+        return Invoice.objects.filter(user=self.request.user).select_related("order__renewal_of")
 
 
 class InvoiceDetailView(generics.RetrieveAPIView):
@@ -38,7 +38,7 @@ class InvoiceDetailView(generics.RetrieveAPIView):
     def get_queryset(self):
         if not self.request.user.is_authenticated:
             return Invoice.objects.none()
-        return Invoice.objects.filter(user=self.request.user).select_related("order")
+        return Invoice.objects.filter(user=self.request.user).select_related("order__renewal_of")
 
 
 class InvoicePayView(APIView):

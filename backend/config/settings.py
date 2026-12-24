@@ -74,6 +74,7 @@ INSTALLED_APPS = [
     "apps.orders",
     "apps.billing",
     "apps.support",
+    "apps.notifications",
 ]
 
 MIDDLEWARE = [

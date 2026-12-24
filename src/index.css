@@ -82,3 +82,24 @@
   scrollbar-width: thin;
   scrollbar-color: rgb(148 163 184 / 0.4) transparent;
 }
+
+/* Hisob-fakturani chop etish: sahifada faqat hujjat qoladi (InvoicePrint.jsx portal orqali qo'yadi) */
+.invoice-print-root {
+  display: none;
+}
+@media print {
+  @page {
+    margin: 12mm;
+  }
+  body > *:not(.invoice-print-root) {
+    display: none !important;
+  }
+  body {
+    background: #fff !important;
+  }
+  .invoice-print-root {
+    display: block;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

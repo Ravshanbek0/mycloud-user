@@ -521,7 +521,10 @@
       "status": "Holat",
       "amount": "Summa",
       "invoice": "Hisob-faktura"
-    }
+    },
+    "card_paid": "{{provider}} kartasi orqali",
+    "card_badge": "Balansga ta'sir qilmaydi",
+    "ledger_note": "Joriy balans faqat balans to'ldirish va «Balansdan to'lash» bilan o'zgaradi. Click/Payme kartasi orqali to'langan hisob-fakturalar tarix uchun ko'rsatiladi."
   },
   "reset": {
     "title": "Yangi parol o'rnatish",
@@ -726,8 +729,8 @@
     "empty_text": "Kerakli tarifni tanlang va savatga qo'shing.",
     "items_count": "Savatda: {{count}} ta xizmat",
     "payment_hint": "Buyurtma tasdiqlangach to'lov sahifasiga o'tasiz",
-    "method_click": "Bank kartasi orqali",
-    "method_payme": "Bank kartasi orqali",
+    "method_click": "Karta orqali · balansdan yechilmaydi",
+    "method_payme": "Karta orqali · balansdan yechilmaydi",
     "method_balance": "Hisobingizdagi mablag'dan",
     "method_bank_transaction": "Yuridik shaxslar uchun",
     "balance_short": "Balans yetarli emas: yana {{amount}} kerak.",
@@ -755,5 +758,90 @@
     "security": "Xavfsizlik",
     "password_hint": "Parolni almashtirish havolasini emailingizga yuboramiz.",
     "change_password": "Parolni almashtirish"
+  },
+  "renewal": {
+    "button": "Uzaytirish",
+    "title": "Xizmatni uzaytirish",
+    "choose_period": "Muddatni tanlang",
+    "new_end": "Yangi tugash sanasi",
+    "how_to_pay": "Qanday to'laysiz?",
+    "invoice_title": "Hisob-faktura",
+    "invoice_text": "Keyinroq karta yoki bank orqali to'lash",
+    "pay_button": "{{amount}} to'lash",
+    "invoice_button": "Hisob-faktura yaratish",
+    "no_options": "Bu tarif hozir sotuvda emas, uzaytirish uchun qo'llab-quvvatlashga murojaat qiling.",
+    "done": "Xizmat uzaytirildi. Yangi tugash sanasi: {{date}}.",
+    "term": "Xizmat muddati",
+    "overdue_days": "{{count}} kun o'tib ketdi",
+    "pending_title": "Uzaytirish to'lovi kutilmoqda",
+    "pending_text": "{{number}} hisob-fakturasi ({{period}}, {{amount}}) hali to'lanmagan. To'langach, xizmat muddati avtomatik uzayadi.",
+    "expiring_title": "Xizmat muddati {{count}} kunda tugaydi",
+    "expiring_text": "Xizmat to'xtab qolmasligi uchun uni oldindan uzaytiring yoki avto-uzaytirishni yoqing.",
+    "expired_title": "Xizmat muddati tugagan",
+    "expired_text": "Xizmatni qayta ishga tushirish uchun uni uzaytiring — yangi muddat bugundan boshlanadi.",
+    "card_title": "Muddat va uzaytirish",
+    "auto_title": "Avto-uzaytirish",
+    "auto_text": "Muddat tugashidan 7 kun oldin balansdan avtomatik to'lanadi. Balans yetmasa, sizga xabar beramiz.",
+    "auto_on": "Avto-uzaytirish yoqildi.",
+    "auto_off": "Avto-uzaytirish o'chirildi.",
+    "auto_short": "avto",
+    "badge": "Uzaytirish",
+    "order_line": "Uzaytirish: +{{period}}",
+    "invoice_line": "{{name}} — uzaytirish, +{{period}}"
+  },
+  "notify": {
+    "title": "Bildirishnomalar",
+    "empty": "Hozircha bildirishnoma yo'q",
+    "mark_all": "Barchasini o'qildi deb belgilash",
+    "aria_unread": "Bildirishnomalar: {{count}} ta o'qilmagan",
+    "kind": {
+      "invoice_paid": {
+        "title": "To'lov qabul qilindi",
+        "body": "{{invoice}} hisob-fakturasi ({{amount}}) to'landi — {{via}}. Xizmatlar faollashtirildi."
+      },
+      "balance_topped_up": {
+        "title": "Balans to'ldirildi",
+        "body": "Balansingizga {{amount}} tushdi. Joriy balans: {{balance}}."
+      },
+      "service_renewed": {
+        "title": "Xizmat uzaytirildi",
+        "body": "{{service}} {{period}}ga uzaytirildi. Yangi tugash sanasi: {{date}}."
+      },
+      "renewal_invoice": {
+        "title": "Uzaytirish hisob-fakturasi",
+        "body": "{{service}} muddati {{date}} da tugaydi. {{invoice}} ({{amount}}) hisob-fakturasi yaratildi."
+      },
+      "auto_renew_failed": {
+        "title": "Avto-uzaytirish amalga oshmadi",
+        "body": "{{service}} uchun balansda mablag' yetmadi ({{amount}} kerak). Muddat: {{date}}. Balansni to'ldiring."
+      },
+      "service_expiring": {
+        "title": "Xizmat muddati tugayapti",
+        "body": "{{service}} muddati {{date}} da tugaydi."
+      },
+      "service_expired": {
+        "title": "Xizmat muddati tugadi",
+        "body": "{{service}} muddati {{date}} da tugadi. Uni uzaytirib, qayta ishga tushiring."
+      },
+      "ticket_reply": {
+        "title": "Murojaatingizga javob keldi",
+        "body": "#{{ticket}} «{{subject}}» murojaatiga operator javob berdi."
+      }
+    }
+  },
+  "invoice_print": {
+    "issuer": "Hosting va bulut xizmatlari",
+    "title": "Hisob-faktura",
+    "bill_to": "To'lovchi",
+    "date": "Sana",
+    "item": "Xizmat",
+    "monthly": "Oyiga",
+    "amount": "Summa",
+    "subtotal": "Oraliq summa",
+    "total": "Jami",
+    "footer": "Ushbu hisob-faktura elektron shaklda yaratilgan va imzosiz haqiqiy.",
+    "preview_title": "Hisob-faktura",
+    "preview_text": "Chop etish yoki PDF sifatida saqlash mumkin",
+    "print": "Chop etish / PDF"
   }
 }

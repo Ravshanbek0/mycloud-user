@@ -514,7 +514,10 @@
       "status": "Status",
       "amount": "Amount",
       "invoice": "Invoice"
-    }
+    },
+    "card_paid": "by {{provider}} card",
+    "card_badge": "Doesn't affect balance",
+    "ledger_note": "Your balance changes only with top-ups and “Pay from balance”. Invoices paid by card via Click/Payme are listed for your records."
   },
   "reset": {
     "title": "Set a new password",
@@ -719,8 +722,8 @@
     "empty_text": "Pick a plan and add it to your cart.",
     "items_count": "Items in cart: {{count}}",
     "payment_hint": "You'll be taken to payment after checkout",
-    "method_click": "With a bank card",
-    "method_payme": "With a bank card",
+    "method_click": "By card · balance not charged",
+    "method_payme": "By card · balance not charged",
     "method_balance": "From your account balance",
     "method_bank_transaction": "For companies",
     "balance_short": "Insufficient balance: {{amount}} more needed.",
@@ -748,5 +751,90 @@
     "security": "Security",
     "password_hint": "We'll email you a link to change your password.",
     "change_password": "Change password"
+  },
+  "renewal": {
+    "button": "Renew",
+    "title": "Renew service",
+    "choose_period": "Choose a term",
+    "new_end": "New end date",
+    "how_to_pay": "How do you want to pay?",
+    "invoice_title": "Invoice",
+    "invoice_text": "Pay later by card or bank transfer",
+    "pay_button": "Pay {{amount}}",
+    "invoice_button": "Create invoice",
+    "no_options": "This plan is no longer sold — contact support to renew it.",
+    "done": "Service renewed. New end date: {{date}}.",
+    "term": "Service term",
+    "overdue_days": "{{count}} day(s) overdue",
+    "pending_title": "Renewal payment pending",
+    "pending_text": "Invoice {{number}} ({{period}}, {{amount}}) is not paid yet. Once it is paid, the term is extended automatically.",
+    "expiring_title": "Service expires in {{count}} day(s)",
+    "expiring_text": "Renew it in advance or turn on auto-renewal so the service doesn't stop.",
+    "expired_title": "Service has expired",
+    "expired_text": "Renew the service to bring it back — the new term starts today.",
+    "card_title": "Term and renewal",
+    "auto_title": "Auto-renewal",
+    "auto_text": "7 days before the end date the payment is taken from your balance. If it's short, we'll let you know.",
+    "auto_on": "Auto-renewal is on.",
+    "auto_off": "Auto-renewal is off.",
+    "auto_short": "auto",
+    "badge": "Renewal",
+    "order_line": "Renewal: +{{period}}",
+    "invoice_line": "{{name}} — renewal, +{{period}}"
+  },
+  "notify": {
+    "title": "Notifications",
+    "empty": "No notifications yet",
+    "mark_all": "Mark all as read",
+    "aria_unread": "Notifications: {{count}} unread",
+    "kind": {
+      "invoice_paid": {
+        "title": "Payment received",
+        "body": "Invoice {{invoice}} ({{amount}}) was paid — {{via}}. Services are active."
+      },
+      "balance_topped_up": {
+        "title": "Balance topped up",
+        "body": "{{amount}} was added to your balance. Current balance: {{balance}}."
+      },
+      "service_renewed": {
+        "title": "Service renewed",
+        "body": "{{service}} was renewed for {{period}}. New end date: {{date}}."
+      },
+      "renewal_invoice": {
+        "title": "Renewal invoice",
+        "body": "{{service}} expires on {{date}}. Invoice {{invoice}} ({{amount}}) was created."
+      },
+      "auto_renew_failed": {
+        "title": "Auto-renewal failed",
+        "body": "Not enough balance to renew {{service}} ({{amount}} needed). Ends on {{date}}. Please top up."
+      },
+      "service_expiring": {
+        "title": "Service is expiring",
+        "body": "{{service}} expires on {{date}}."
+      },
+      "service_expired": {
+        "title": "Service expired",
+        "body": "{{service}} expired on {{date}}. Renew it to bring it back."
+      },
+      "ticket_reply": {
+        "title": "New reply to your ticket",
+        "body": "An operator replied to ticket #{{ticket}} “{{subject}}”."
+      }
+    }
+  },
+  "invoice_print": {
+    "issuer": "Hosting and cloud services",
+    "title": "Invoice",
+    "bill_to": "Bill to",
+    "date": "Date",
+    "item": "Service",
+    "monthly": "Monthly",
+    "amount": "Amount",
+    "subtotal": "Subtotal",
+    "total": "Total",
+    "footer": "This invoice was generated electronically and is valid without a signature.",
+    "preview_title": "Invoice",
+    "preview_text": "Print it or save it as a PDF",
+    "print": "Print / PDF"
   }
 }

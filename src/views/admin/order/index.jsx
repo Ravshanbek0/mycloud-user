@@ -184,7 +184,7 @@ const Configurator = ({ tariff, operatingSystems, addons }) => {
 
       {error && <Alert tone="danger" className="mb-6" onClose={() => setError(null)}>{error}</Alert>}
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="space-y-6">
           <Card>
             <CardHeader title={t("order_page.billing_period")} description={t("order_page.billing_period_hint")} />
@@ -283,7 +283,7 @@ const Configurator = ({ tariff, operatingSystems, addons }) => {
 
         {/* Buyurtma xulosasi */}
         <div>
-          <Card className="lg:sticky lg:top-24">
+          <Card className="xl:sticky xl:top-24">
             <CardHeader title={t("order_summary")} />
             <CardBody className="space-y-4">
               <div className="flex items-center gap-3">

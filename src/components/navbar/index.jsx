@@ -18,6 +18,7 @@ import useTheme from "hooks/useTheme";
 import { Button, cn } from "components/ui";
 import { useShell } from "layouts/admin/ShellContext";
 import { findActiveItem } from "components/sidebar/navigation";
+import NotificationBell from "./NotificationBell";
 
 // Til nomlari har doim o'z tilida yoziladi (foydalanuvchi o'z tilini tanib olishi uchun)
 export const LANGUAGES = [
@@ -190,11 +191,12 @@ const Navbar = ({ onOpenSidenav }) => {
             >
               <LuWallet className="h-4 w-4 text-slate-400" />
               <span className="text-slate-500 dark:text-slate-400">{t("nav.balance")}</span>
-              <span className="tabular font-semibold text-slate-900 dark:text-white">{formatMoney(balance)}</span>
+              <span className="tabular whitespace-nowrap font-semibold text-slate-900 dark:text-white">{formatMoney(balance)}</span>
             </Link>
           )}
           <LanguageSwitcher />
           <ThemeToggle />
+          <NotificationBell />
           <Link
             to="/admin/cart"
             className="relative flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"

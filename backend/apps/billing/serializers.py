@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from rest_framework import serializers
 
 from apps.orders.serializers import OrderServiceListSerializer
@@ -16,8 +18,26 @@ class InvoiceSerializer(serializers.ModelSerializer):
                   "due_date", "paid_at", "paid_via", "order", "order_number", "payment_method", "items")
 
     def get_items(self, obj):
-        services = obj.order.order_services.exclude(status="canceled").select_related("order", "plan")
+        order = obj.order
+        if order.renewal_of_id:
+            return [renewal_item(order)]
+        services = order.order_services.exclude(status="canceled").select_related("order", "plan")
         return OrderServiceListSerializer(services, many=True).data
+
+
+def renewal_item(order) -> dict:
+    """Uzaytirish buyurtmasidagi yagona qator — oddiy xizmat qatori shaklida (frontend bir xil o'qiydi)."""
+    service, months = order.renewal_of, order.renewal_months or 1
+    monthly = str((order.total_cost / months).quantize(Decimal("0.01")))
+    return {
+        "id": service.id, "order": order.id, "user_order_number": order.user_order_number,
+        "status": service.status, "service_type": service.service_type, "renewal": True,
+        "plan": {"id": service.plan_id, "tariff_name": service.tariff_name, "period_months": months,
+                 "discount": 0, "monthly_price": monthly, "discounted_monthly_price": monthly},
+        "price_per_month": monthly,
+        "total_cost": str(order.total_cost), "activation_date": service.activation_date,
+        "renewal_date": service.renewal_date, "created_at": order.created_at,
+    }
 
 
 class InvoicePaySerializer(serializers.Serializer):

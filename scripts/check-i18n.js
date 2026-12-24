@@ -25,6 +25,9 @@ const DYNAMIC_KEYS = [
   ...["pending", "paid", "cancelled"].map((s) => `orders.status_${s}`),
   ...["click", "payme", "balance", "bank_transaction"].flatMap((m) => [`pay_by_${m}`, `cart_page.method_${m}`]),
   ...["manual", "auto"].map((o) => `service_detail.invoice_${o}`),
+  // bildirishnomalar: server "kind" yuboradi, matn NotificationBell.jsx da yig'iladi
+  ...["invoice_paid", "balance_topped_up", "service_renewed", "renewal_invoice", "auto_renew_failed",
+    "service_expiring", "service_expired", "ticket_reply"].flatMap((k) => [`notify.kind.${k}.title`, `notify.kind.${k}.body`]),
   ...["hosting", "vps", "vds", "colocation", "other", "unknown"].map((k) => `overview_type.${k}`),
   // sidebar guruhlari va bandlari (navigation.js da satr sifatida)
   ...["overview", "orders", "billing", "help", "account"].map((g) => `nav.group_${g}`),

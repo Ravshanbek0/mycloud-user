@@ -21,9 +21,28 @@ class DemoAccountTests(BaseAPITest):
         call_command("seed_demo_user", verbosity=0)
         self.assertEqual(User.objects.filter(email=DEMO_EMAIL).count(), 1)
         active = OrderService.objects.filter(user=self.demo, status=OrderService.Status.ACTIVE)
-        self.assertEqual(active.count(), 2)
+        self.assertEqual(active.count(), 3)  # VPS, hosting + muddati tugayotgan ko'rgazma
         self.demo.refresh_from_db()
         self.assertGreaterEqual(self.demo.balance, 1_500_000)
+
+    def test_expiring_showcase_is_reset_on_each_seed(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from apps.orders.models import Order
+
+        showcase = OrderService.objects.get(user=self.demo, config__domain="renew-demo.uz")
+        self.login(self.demo)
+        url = f"/order-services/auth-user-order-service/{showcase.pk}"
+        self.assertEqual(self.client.get(url + "/").data["days_left"], 5)
+        self.client.post(url + "/renew/", {"period_months": 1}, format="json")  # tashrif buyuruvchi
+        call_command("seed_demo_user", verbosity=0)
+
+        showcase.refresh_from_db()
+        self.assertEqual(showcase.renewal_date, timezone.localdate() + timedelta(days=5))
+        self.assertFalse(Order.objects.filter(renewal_of=showcase, status="pending").exists())
+        self.assertEqual(OrderService.objects.filter(user=self.demo, config__domain="renew-demo.uz").count(), 1)
 
     def test_demo_can_log_in(self):
         response = self.client.post("/auth/token/", {"email": DEMO_EMAIL, "password": TEST_PASSWORD}, format="json")

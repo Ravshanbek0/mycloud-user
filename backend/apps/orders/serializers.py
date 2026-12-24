@@ -1,3 +1,4 @@
+from django.utils import timezone
 from rest_framework import serializers
 
 from apps.catalog.models import Plan, Tariff
@@ -30,16 +31,30 @@ class FrozenPlanSerializer(serializers.Serializer):
 class OrderServiceListSerializer(serializers.ModelSerializer):
     plan = FrozenPlanSerializer(source="*", read_only=True)
     user_order_number = serializers.IntegerField(source="order.user_order_number", read_only=True)
+    days_left = serializers.SerializerMethodField()
 
     class Meta:
         model = OrderService
         fields = ("id", "order", "user_order_number", "status", "service_type", "plan", "price_per_month",
-                  "total_cost", "activation_date", "renewal_date", "created_at")
+                  "total_cost", "activation_date", "renewal_date", "days_left", "invoice_option", "created_at")
+
+    def get_days_left(self, obj):
+        return days_left(obj)
+
+
+def days_left(service) -> int | None:
+    if not service.renewal_date or service.status not in (OrderService.Status.ACTIVE, OrderService.Status.EXPIRED):
+        return None
+    return (service.renewal_date - timezone.localdate()).days
 
 
 class OrderServiceDetailSerializer(serializers.ModelSerializer):
     plan_detail = FrozenPlanSerializer(source="*", read_only=True)
     user_order_number = serializers.IntegerField(source="order.user_order_number", read_only=True)
+    days_left = serializers.SerializerMethodField()
+    can_renew = serializers.SerializerMethodField()
+    auto_renew = serializers.SerializerMethodField()
+    pending_renewal = serializers.SerializerMethodField()
     hosting_config = serializers.SerializerMethodField()
     vps_config = serializers.SerializerMethodField()
     vds_config = serializers.SerializerMethodField()
@@ -49,7 +64,27 @@ class OrderServiceDetailSerializer(serializers.ModelSerializer):
         model = OrderService
         fields = ("id", "order", "user_order_number", "plan", "plan_detail", "status", "service_type",
                   "invoice_option", "price_per_month", "total_cost", "activation_date", "renewal_date",
+                  "days_left", "can_renew", "auto_renew", "pending_renewal",
                   "hosting_config", "vps_config", "vds_config", "colocation_config", "created_at")
+
+    def get_days_left(self, obj):
+        return days_left(obj)
+
+    def get_can_renew(self, obj):
+        return obj.status in (OrderService.Status.ACTIVE, OrderService.Status.EXPIRED) and obj.plan.tariff.is_active
+
+    def get_auto_renew(self, obj):
+        return obj.invoice_option == OrderService.InvoiceOption.AUTO
+
+    def get_pending_renewal(self, obj):
+        from .services import pending_renewal
+
+        order = pending_renewal(obj)
+        inv = getattr(order, "invoice", None) if order else None
+        if not inv:
+            return None
+        return {"order": order.id, "months": order.renewal_months, "invoice": inv.id, "number": inv.number,
+                "total": str(inv.total), "due_date": inv.due_date}
 
     def _cfg(self, obj, kind):
         return obj.config if obj.service_type == kind else None
@@ -95,14 +130,33 @@ class InvoiceShortSerializer(serializers.Serializer):
         return {"id": inv.id, "number": inv.number, "status": inv.status, "total": str(inv.total)} if inv else None
 
 
+class RenewalShortSerializer(serializers.Serializer):
+    def to_representation(self, order):
+        s = order.renewal_of
+        if not s:
+            return None
+        return {"service": s.id, "tariff_name": s.tariff_name, "service_type": s.service_type,
+                "months": order.renewal_months}
+
+
 class OrderSerializer(serializers.ModelSerializer):
     invoice = InvoiceShortSerializer(source="*", read_only=True)
     coupon = serializers.CharField(source="coupon.code", read_only=True, default=None)
+    renewal = RenewalShortSerializer(source="*", read_only=True)
 
     class Meta:
         model = Order
         fields = ("id", "user_order_number", "status", "payment_method", "reason", "notes", "coupon",
-                  "subtotal", "discount_amount", "total_cost", "order_date", "invoice")
+                  "subtotal", "discount_amount", "total_cost", "order_date", "invoice", "renewal")
+
+
+class RenewSerializer(serializers.Serializer):
+    period_months = serializers.IntegerField(min_value=1, max_value=60)
+    pay_from_balance = serializers.BooleanField(default=False)
+
+
+class AutoRenewSerializer(serializers.Serializer):
+    enabled = serializers.BooleanField()
 
 
 class OrderWithServicesSerializer(OrderSerializer):

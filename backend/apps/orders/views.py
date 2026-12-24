@@ -8,6 +8,7 @@ from rest_framework.views import APIView
 from . import services
 from .models import Order, OrderService
 from .serializers import (
+    AutoRenewSerializer,
     CouponValidateSerializer,
     OrderCreateSerializer,
     OrderSerializer,
@@ -15,19 +16,20 @@ from .serializers import (
     OrderServiceDetailSerializer,
     OrderServiceListSerializer,
     OrderWithServicesSerializer,
+    RenewSerializer,
 )
 
 
 def own_orders(user):
     if not user.is_authenticated:  # swagger sxema generatsiyasi
         return Order.objects.none()
-    return Order.objects.filter(user=user).select_related("invoice", "coupon")
+    return Order.objects.filter(user=user).select_related("invoice", "coupon", "renewal_of")
 
 
 def own_services(user):
     if not user.is_authenticated:
         return OrderService.objects.none()
-    return OrderService.objects.filter(user=user).select_related("order", "plan")
+    return OrderService.objects.filter(user=user).select_related("order", "plan__tariff")
 
 
 class OrderCreateView(APIView):
@@ -124,4 +126,45 @@ class OrderServiceCancelView(APIView):
     @extend_schema(request=None, responses=OpenApiTypes.OBJECT)
     def post(self, request, pk):
         service = services.cancel_service(get_object_or_404(own_services(request.user), pk=pk))
+        return Response(OrderServiceDetailSerializer(service).data)
+
+
+class OrderServiceRenewView(APIView):
+    """
+    GET  /order-services/auth-user-order-service/<pk>/renew/ -> uzaytirish variantlari (davr va narx)
+    POST /order-services/auth-user-order-service/<pk>/renew/ {period_months, pay_from_balance}
+         -> uzaytirish buyurtmasi + hisob-faktura (pay_from_balance=true bo'lsa darhol to'lanadi)
+    """
+
+    @extend_schema(request=None, responses=OpenApiTypes.OBJECT)
+    def get(self, request, pk):
+        service = get_object_or_404(own_services(request.user), pk=pk)
+        return Response({"options": services.renewal_options(service)})
+
+    @extend_schema(request=RenewSerializer, responses=OpenApiTypes.OBJECT)
+    def post(self, request, pk):
+        service = get_object_or_404(own_services(request.user), pk=pk)
+        s = RenewSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        pay_now = s.validated_data["pay_from_balance"]
+        order = services.create_renewal(
+            service, period_months=s.validated_data["period_months"], pay_now=pay_now,
+            payment_method="balance" if pay_now else "click",
+        )
+        service.refresh_from_db()
+        return Response({
+            "order": OrderSerializer(own_orders(request.user).get(pk=order.pk)).data,
+            "service": OrderServiceDetailSerializer(service).data,
+        }, status=status.HTTP_201_CREATED)
+
+
+class OrderServiceAutoRenewView(APIView):
+    """POST /order-services/auth-user-order-service/<pk>/auto-renew/ {enabled: bool}"""
+
+    @extend_schema(request=AutoRenewSerializer, responses=OrderServiceDetailSerializer)
+    def post(self, request, pk):
+        service = get_object_or_404(own_services(request.user), pk=pk)
+        s = AutoRenewSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        service = services.set_auto_renew(service, s.validated_data["enabled"])
         return Response(OrderServiceDetailSerializer(service).data)

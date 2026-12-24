@@ -54,6 +54,10 @@ class Order(TimeStampedModel):
     discount_amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
     total_cost = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
     order_date = models.DateTimeField(default=timezone.now)
+    # Uzaytirish buyurtmasi: yangi xizmat emas, mavjud xizmat muddatini `renewal_months` oyga cho'zadi
+    renewal_of = models.ForeignKey("OrderService", on_delete=models.PROTECT, null=True, blank=True,
+                                   related_name="renewal_orders")
+    renewal_months = models.PositiveSmallIntegerField(null=True, blank=True)
 
     class Meta:
         ordering = ["-order_date", "-id"]

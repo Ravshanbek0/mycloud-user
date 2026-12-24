@@ -10,13 +10,11 @@ export const serviceIcon = (type) => SERVICE_ICONS[type] || LuServer;
 
 const STATUS_FILTERS = ["all", "active", "pending", "suspended", "expired", "canceled"];
 
-/** Muddat tugashiga necha kun qoldi (manfiy — o'tib ketgan). */
-const daysLeft = (date) => (date ? Math.ceil((new Date(date) - new Date()) / 86400000) : null);
-
 const ServiceRow = ({ service }) => {
   const { t } = useTranslation();
   const Icon = serviceIcon(service.service_type);
-  const left = service.status === "active" ? daysLeft(service.renewal_date) : null;
+  // Server hisoblaydi (faol yoki muddati o'tgan xizmatlar uchun; manfiy — o'tib ketgan)
+  const left = service.days_left ?? null;
   return (
     <Link
       to={`/admin/order-services/${service.id}`}
@@ -39,7 +37,8 @@ const ServiceRow = ({ service }) => {
         <span className="tabular block text-sm text-slate-700 dark:text-slate-200">{formatDate(service.renewal_date)}</span>
         {left !== null && (
           <span className={left <= 7 ? "block text-xs font-medium text-amber-600 dark:text-amber-400" : "block text-xs text-slate-500 dark:text-slate-400"}>
-            {left >= 0 ? t("services_page.days_left", { count: left }) : t("expired")}
+            {left >= 0 ? t("services_page.days_left", { count: left }) : t("renewal.overdue_days", { count: -left })}
+            {service.invoice_option === "auto" && <span className="ml-1 text-slate-400" title={t("renewal.auto_title")}>· {t("renewal.auto_short")}</span>}
           </span>
         )}
       </span>
