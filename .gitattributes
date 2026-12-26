@@ -1,0 +1,2 @@
+# Render/Linux build skriptlari CRLF bilan ishlamaydi
+*.sh text eol=lf

@@ -8,6 +8,7 @@ import os
 import sys
 from datetime import timedelta
 from pathlib import Path
+from urllib.parse import parse_qsl, unquote, urlparse
 
 from django.core.exceptions import ImproperlyConfigured
 
@@ -49,6 +50,10 @@ if not SECRET_KEY:
         raise ImproperlyConfigured("DJANGO_SECRET_KEY production rejimida majburiy.")
 
 ALLOWED_HOSTS = env("DJANGO_ALLOWED_HOSTS", ["localhost", "127.0.0.1"], list)
+# Render o'zi beradi (masalan mycloud-api.onrender.com) — qo'lda yozish shart emas
+RENDER_EXTERNAL_HOSTNAME = env("RENDER_EXTERNAL_HOSTNAME")
+if RENDER_EXTERNAL_HOSTNAME:
+    ALLOWED_HOSTS.append(RENDER_EXTERNAL_HOSTNAME)
 
 INSTALLED_APPS = [
     # modeltranslation admin'dan oldin turishi shart
@@ -78,6 +83,8 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # /health/ ga ALLOWED_HOSTS va HTTPS-redirect'dan oldin javob beradi (apps/core/health.py)
+    "apps.core.health.HealthCheckMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "corsheaders.middleware.CorsMiddleware",
@@ -109,8 +116,34 @@ TEMPLATES = [
 ]
 
 # --- Database ---------------------------------------------------------------
-# DATABASE_URL o'rniga aniq o'zgaruvchilar: postgres bo'lsa DB_ENGINE=postgres
-if env("DB_ENGINE", "sqlite") == "postgres":
+def database_from_url(url: str) -> dict:
+    """
+    `postgresql://user:pass@host:5432/db?sslmode=require` (Neon, Render, Supabase) yoki
+    `sqlite:///path/db.sqlite3` ni Django sozlamasiga aylantiradi. Query parametrlari OPTIONS ga o'tadi.
+    """
+    parsed = urlparse(url)
+    if parsed.scheme == "sqlite":
+        return {"ENGINE": "django.db.backends.sqlite3", "NAME": unquote(parsed.path[1:]) or BASE_DIR / "db.sqlite3"}
+    if parsed.scheme not in ("postgres", "postgresql"):
+        raise ImproperlyConfigured(f"DATABASE_URL: qo'llab-quvvatlanmaydigan sxema '{parsed.scheme}'")
+    return {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": unquote(parsed.path.lstrip("/")),
+        "USER": unquote(parsed.username or ""),
+        "PASSWORD": unquote(parsed.password or ""),
+        "HOST": parsed.hostname or "",
+        "PORT": str(parsed.port or 5432),
+        "OPTIONS": dict(parse_qsl(parsed.query)),
+        # Neon bo'sh turganda ulanishlarni yopadi: eskirgan ulanish so'rovdan oldin tekshiriladi
+        "CONN_MAX_AGE": env("DB_CONN_MAX_AGE", 60, int),
+        "CONN_HEALTH_CHECKS": True,
+    }
+
+
+# Ustuvorlik: DATABASE_URL -> DB_ENGINE=postgres (alohida o'zgaruvchilar) -> SQLite
+if env("DATABASE_URL"):
+    DATABASES = {"default": database_from_url(env("DATABASE_URL"))}
+elif env("DB_ENGINE", "sqlite") == "postgres":
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
@@ -209,6 +242,8 @@ CORS_ALLOWED_ORIGINS = env(
     "CORS_ALLOWED_ORIGINS", ["http://localhost:3000", "http://127.0.0.1:3000"], list
 )
 CSRF_TRUSTED_ORIGINS = env("CSRF_TRUSTED_ORIGINS", [], list)
+if RENDER_EXTERNAL_HOSTNAME:  # Django admin'ga HTTPS orqali kirish uchun
+    CSRF_TRUSTED_ORIGINS.append(f"https://{RENDER_EXTERNAL_HOSTNAME}")
 
 # --- Email ------------------------------------------------------------------
 EMAIL_BACKEND = env("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
@@ -234,6 +269,11 @@ DEMO_USER_EMAIL = env("DEMO_USER_EMAIL", "demo@mycloud.uz").strip().lower()
 DEMO_USER_PASSWORD = env("DEMO_USER_PASSWORD", "")
 # Click/Payme o'rniga demo to'lov sahifasi (portfolio/demo). Haqiqiy pul harakati yo'q.
 PAYMENT_DEMO_MODE = env("PAYMENT_DEMO_MODE", False, bool)
+
+# Kunlik vazifa (process_service_lifecycle) ni /health/ so'rovi orqali kuniga bir marta ishga tushirish.
+# Bepul hostingda (Render free) cron yo'q: uptime-monitor /health/ ni har 5-10 daqiqada chaqiradi,
+# kunning birinchi so'rovi vazifani fon oqimida boshlaydi. Lokal va testlarda o'chiq.
+DAILY_JOBS_VIA_HEALTH = env("DAILY_JOBS_VIA_HEALTH", False, bool)
 
 # --- Business settings ------------------------------------------------------
 # True bo'lsa: email tasdiqlanmagan foydalanuvchi buyurtma bera olmaydi

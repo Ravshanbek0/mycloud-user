@@ -1,0 +1,46 @@
+# Render Blueprint: Dashboard -> New -> Blueprint -> shu repozitoriy.
+# Baza Render'da emas (bepul Postgres 30 kunda o'chiriladi) — Neon PostgreSQL, DATABASE_URL orqali.
+# Batafsil: backend/DEPLOY.md
+services:
+  - type: web
+    name: mycloud-api
+    runtime: python
+    plan: free
+    region: frankfurt
+    rootDir: backend
+    buildCommand: bash build.sh
+    startCommand: gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 60 --access-logfile -
+    healthCheckPath: /health/
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      - key: DJANGO_DEBUG
+        value: "false"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      # Neon -> Connection string (Direct, sslmode=require). Dashboard'da kiritiladi.
+      - key: DATABASE_URL
+        sync: false
+      # Kabinet (React) manzili: email havolalari va to'lov sahifasidan qaytish uchun
+      - key: FRONTEND_URL
+        sync: false
+      # Kabinet va landing manzillari, vergul bilan: https://cabinet.example,https://landing.example
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: DEMO_USER_EMAIL
+        value: demo@mycloud.uz
+      # Landingda ko'rsatilgan demo parol bilan bir xil bo'lsin
+      - key: DEMO_USER_PASSWORD
+        sync: false
+      - key: PAYMENT_DEMO_MODE
+        value: "true"
+      - key: DAILY_JOBS_VIA_HEALTH
+        value: "true"
+      - key: REQUIRE_VERIFIED_EMAIL_FOR_ORDERS
+        value: "false"
+      # Bepul tarifda SMTP ishonchli emas: xatlar logga yoziladi
+      - key: EMAIL_BACKEND
+        value: django.core.mail.backends.console.EmailBackend
+      - key: SECURE_HSTS_SECONDS
+        value: "3600"

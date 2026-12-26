@@ -10,7 +10,6 @@ from django.conf import settings
 from django.conf.urls.i18n import i18n_patterns
 from django.conf.urls.static import static
 from django.contrib import admin
-from django.http import JsonResponse
 from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
@@ -19,10 +18,6 @@ from apps.billing.views import DashboardSummaryView
 from apps.cart.urls import cart_item_urlpatterns, cart_urlpatterns
 from apps.core.urls_helpers import opt_slash
 from apps.orders.urls import order_services_urlpatterns, orders_urlpatterns
-
-
-def health(_request):
-    return JsonResponse({"status": "ok"})
 
 
 api_patterns = [
@@ -41,7 +36,6 @@ api_patterns = [
 ]
 
 urlpatterns = [
-    path("health/", health),
     path("admin/", admin.site.urls),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger"),

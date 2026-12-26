@@ -150,10 +150,15 @@ Til: `/ru/...` yoki `/en/...` prefiksi bilan har qanday endpoint tarjima qilinga
 | `manage.py seed_demo` | Demo ma'lumotlar (idempotent) |
 | `manage.py topup_balance EMAIL SUMMA` | Balansni to'ldirish (bank o'tkazmasi / test) |
 | Admin → Transactions → "Tanlangan depozitlarni tasdiqlash" | `pending` onlayn to'ldirishni qo'lda tasdiqlash (callback'lar tayyor bo'lguncha) |
-| `manage.py process_service_lifecycle` | Muddati o'tgan xizmatlarni `expired` qilish (cron, kuniga 1 marta) |
+| `manage.py seed_demo_user` | Portfolio demo akkauntini yaratish / asl holatiga qaytarish |
+| `manage.py process_service_lifecycle` | Uzaytirish hisoblari (7 kun oldin), avto-uzaytirish, muddati o'tganlarni `expired` qilish (kuniga 1 marta: cron yoki `DAILY_JOBS_VIA_HEALTH=true`) |
 
 Admin panelda: hisob-fakturani "Bank o'tkazmasi orqali to'langan" deb belgilash (xizmatlar avtomatik
 faollashadi), tiketlarga javob yozish, katalog/narxlarni boshqarish.
+
+## Joylashtirish
+
+Bepul variant (Render + Neon + Vercel + UptimeRobot): [`DEPLOY.md`](DEPLOY.md). Docker: `Dockerfile`.
 
 ## Hali qilinmagan (batafsil: `docs/AUDIT.md`)
 
